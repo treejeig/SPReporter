@@ -2,11 +2,7 @@
 using SPReporter.DataAccess;
 using SPReporter.DataModel;
 using SPReporter.Helpers;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 
 namespace SPReporter.ExcelDataReader
 {

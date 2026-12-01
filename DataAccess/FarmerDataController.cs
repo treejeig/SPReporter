@@ -1,13 +1,8 @@
 ﻿using SPReporter.DataModel;
 using SPReporter.DataModel.ReportModels;
 using SPReporter.Helpers;
-using System;
-using System.Collections.Generic;
 using System.Data;
 using System.Data.SQLite;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using static SPReporter.Helpers.StaticValuesAndHelpers;
 
 namespace SPReporter.DataAccess
@@ -64,7 +59,7 @@ namespace SPReporter.DataAccess
                 query += " inner join weigh_bridge_orders wbo on f.weigh_bridge = wbo.weigh_bridge_name where wbo.order_value = $weighBridgeOrder";
             }
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             if (includeWeighBridge)
             {
                 cmd.Parameters.AddWithValue("$weighBridgeOrder", weighBridgeOrder);
@@ -89,7 +84,7 @@ namespace SPReporter.DataAccess
             string query = $"select * from farmers where group_no = $groupNo and order_no = $orderNo and is_latest = $isLatest";
 
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query ,_sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query ,_sqliteConnection);
             cmd.Parameters.AddWithValue("$groupNo", groupNo);
             cmd.Parameters.AddWithValue("$orderNo", orderNo);
             cmd.Parameters.AddWithValue("$isLatest", 1);
@@ -125,7 +120,7 @@ namespace SPReporter.DataAccess
             }
             query += " order by f.group_no, f.order_no";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             if (includeWeighBridge)
             {
                 cmd.Parameters.AddWithValue("$weighBridgeOrder", weighBridgeOrder);
@@ -159,7 +154,7 @@ namespace SPReporter.DataAccess
             }
             query += " order by f.group_no, f.order_no";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             if (includeWeighBridge)
             {
                 cmd.Parameters.AddWithValue("$weighBridgeOrder", weighBridgeOrder);
@@ -192,7 +187,7 @@ namespace SPReporter.DataAccess
                             "iif(sum(rd.without_tare) is null, 0, sum(rd.without_tare)) as without_tare_total, " +
                             "iif(sum(rd.without_wastage) is null, 0, sum(rd.without_wastage)) as without_wastage_total, " +
                             "iif(avg(rd.digestion_percentage) is null, 0, avg(rd.digestion_percentage)) as digestion_percentage_average, " +
-                            "f.commitment_tonnage * 0.9 as punishment_limit " +
+                            "f.commitment_tonnage * $punishmentLimitRate as punishment_limit " +
                             "from " +
                             "( " +
                             "select identity_no from farmers " +
@@ -210,10 +205,11 @@ namespace SPReporter.DataAccess
             
             query += " order by t2.identity_no ";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            cmd.Parameters.AddWithValue("$punishmentLimitRate", _punishmentLimitRate);
             if (includeIdentityNo)
             {
-                cmd.Parameters.AddWithValue("identityNo", identityNo);
+                cmd.Parameters.AddWithValue("$identityNo", identityNo);
             }
             using (var reader = cmd.ExecuteReader())
             {
@@ -234,7 +230,7 @@ namespace SPReporter.DataAccess
             List<FarmerDataReportDataMappingModel> farmerDataReportDataMappings = new List<FarmerDataReportDataMappingModel>();
             string query = "select * from farmer_data_report_data_mappings";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             using (var reader = cmd.ExecuteReader())
             {
                 if (reader.HasRows)

@@ -1,11 +1,6 @@
 ﻿using SPReporter.Helpers;
-using System;
-using System.Collections.Generic;
 using System.Data;
 using System.Data.SQLite;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using static SPReporter.Helpers.StaticValuesAndHelpers;
 
 namespace SPReporter.DataAccess
@@ -19,7 +14,7 @@ namespace SPReporter.DataAccess
         {
             string query = "select last_update from file_version where file_name = $fileName";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             cmd.Parameters.AddWithValue("$fileName", fileName);
             string updateDate = string.Empty;
             using (var reader = cmd.ExecuteReader())
@@ -39,7 +34,7 @@ namespace SPReporter.DataAccess
         {
             string query = "update file_version set last_update = $lastUpdate where file_name = $fileName";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             cmd.Parameters.AddWithValue("$fileName", fileName);
             cmd.Parameters.AddWithValue("$lastUpdate", DateTime.Now.ToString(_customDateTimeFormatOnScreen));
             int result = cmd.ExecuteNonQuery();

@@ -1,9 +1,4 @@
 ﻿using SPReporter.DataModel;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace SPReporter.Helpers
 {
@@ -25,6 +20,10 @@ namespace SPReporter.Helpers
         public static string _excelReportsPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop) + "/SPRaporları/Excel";
         public static string _customDateTimeFormatOnScreen = "yyyy-MM-dd HH:mm:ss";
         public static string _customDateTimeFormatOnReport = "dd.MM.yyyy HH:mm";
+
+        // Ceza sınırı: taahhüt tonajının bu oranı kadar teslimat yapılmazsa ceza uygulanır.
+        // C# hesaplamaları ve SQL sorguları bu tek değeri kullanır.
+        public const double _punishmentLimitRate = 0.9;
 
 
         public enum ReportTypes

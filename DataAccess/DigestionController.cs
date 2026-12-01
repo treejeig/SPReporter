@@ -1,12 +1,7 @@
 ﻿using SPReporter.DataModel;
 using SPReporter.Helpers;
-using System;
-using System.Collections.Generic;
 using System.Data;
 using System.Data.SQLite;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using static SPReporter.Helpers.StaticValuesAndHelpers;
 
 namespace SPReporter.DataAccess
@@ -21,7 +16,7 @@ namespace SPReporter.DataAccess
             DigestionPriceModel digestionPrice = new DigestionPriceModel();
             string query = "select guid, digestion_rate, digestion_price, last_update from digestion";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             using (var reader = cmd.ExecuteReader())
             {
                 if (reader.HasRows)
@@ -39,7 +34,7 @@ namespace SPReporter.DataAccess
         {
             string query = "update digestion set digestion_rate = $digestionRate, digestion_price = $digestionPrice, last_update = $lastUpdate where guid = $guid";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             cmd.Parameters.AddWithValue("$guid", digestionPrice.Guid);
             cmd.Parameters.AddWithValue("$digestionRate", digestionPrice.DigestionRate);
             cmd.Parameters.AddWithValue("$digestionPrice", digestionPrice.DigestionPrice);

@@ -1,16 +1,7 @@
-﻿using static System.Windows.Forms.VisualStyles.VisualStyleElement;
-using System.Windows.Forms;
-using System.Data;
-using static System.Runtime.InteropServices.JavaScript.JSType;
-using System.DirectoryServices;
-using ExcelDataReader;
-using System.Data.OleDb;
-using System.Collections.Generic;
-using SPReporter.ExcelDataReader;
+﻿using SPReporter.ExcelDataReader;
 using SPReporter.Helpers;
 using SPReporter.DataAccess;
 using SPReporter.DataModel;
-using System.Globalization;
 using static SPReporter.Helpers.StaticValuesAndHelpers;
 
 namespace SPReporter
@@ -379,177 +370,130 @@ namespace SPReporter
 
         private void GenerateSelectedReport()
         {
-            ReportTypeModel selectedReportType = _reportTypes[ReportOptionsComboBox.SelectedIndex];
-            ReportRequestModel reportRequestModel = new ReportRequestModel();
-            reportRequestModel.ReportFormat = ReportRequestPDFRadioButton.Checked ? ReportFormats.PDF : ReportFormats.Excel;
-            switch (selectedReportType.ReportValue)
+            var selectedReportType = _reportTypes[ReportOptionsComboBox.SelectedIndex].ReportValue;
+            var inputText = ReportRequestInputTextBox.Text;
+
+            var validationError = ValidateReportInput(selectedReportType, inputText);
+            if (validationError != null)
+            {
+                EndOfProcessInformation(validationError);
+                return;
+            }
+
+            var reportRequestModel = BuildReportRequest(selectedReportType, inputText);
+            ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
+            GetReportGenerator(selectedReportType)(reportRequestModel);
+            EndOfProcessInformation("Rapor hazırlandı.");
+        }
+
+        private static string? ValidateReportInput(ReportTypes reportType, string inputText)
+        {
+            return reportType switch
+            {
+                ReportTypes.PersonalizedReport when string.IsNullOrEmpty(inputText) || inputText.Split("-").Length != 2 => "Lütfen Grup No - Sıra No giriniz.",
+                ReportTypes.MouseSpecificReport or ReportTypes.MouseTotalFarmerReport when string.IsNullOrEmpty(inputText) => "Lütfen Maus No giriniz.",
+                ReportTypes.FactoryGroupNoReport when string.IsNullOrEmpty(inputText) => "Lütfen Grup No giriniz.",
+                _ => null,
+            };
+        }
+
+        private ReportRequestModel BuildReportRequest(ReportTypes reportType, string inputText)
+        {
+            var reportRequestModel = new ReportRequestModel
+            {
+                ReportFormat = ReportRequestPDFRadioButton.Checked ? ReportFormats.PDF : ReportFormats.Excel,
+            };
+            var checkBoxChecked = ReportRequestIncludeDatesOrHasDamageReportCheckBox.Checked;
+            var hasInput = !string.IsNullOrEmpty(inputText);
+
+            switch (reportType)
             {
                 case ReportTypes.PersonalizedReport:
-                    var inputTextGroupNoOrderNo = ReportRequestInputTextBox.Text;
-                    var groupNoOrderNoText = inputTextGroupNoOrderNo?.Split("-");
-                    if (string.IsNullOrEmpty(inputTextGroupNoOrderNo) || groupNoOrderNoText?.Length != 2)
-                    {
-                        EndOfProcessInformation("Lütfen Grup No - Sıra No giriniz.");
-                    }
-                    else
-                    {
-                        ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                        reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextGroupNoOrderNo;
-                        _reportDataAnalyzer.AnalyzePersonalizedReport(reportRequestModel);
-                        EndOfProcessInformation("Rapor hazırlandı.");
-                    }
+                case ReportTypes.FactoryGroupNoReport:
+                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputText;
                     break;
 
                 case ReportTypes.MouseGroupWithDateReport:
-                    var inputTextWeighBridgeNo = ReportRequestInputTextBox.Text;
-                    reportRequestModel.IncludeWeighBridge = !string.IsNullOrEmpty(inputTextWeighBridgeNo);
-                    ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                    reportRequestModel.StartDate = ReportRequestStartDateDateTimePicker.Value;
-                    reportRequestModel.EndDate = ReportRequestEndDateDateTimePicker.Value;
-                    reportRequestModel.WeighBridgeOrder = int.TryParse(inputTextWeighBridgeNo, out var weighBridgeOrderNoInt) ? weighBridgeOrderNoInt : null;
-                    _reportDataAnalyzer.AnalyzeMouseGroupWithDateReport(reportRequestModel);
-                    EndOfProcessInformation("Rapor hazırlandı.");
+                    // Kantar no opsiyonel.
+                    reportRequestModel.IncludeWeighBridge = hasInput;
+                    reportRequestModel.WeighBridgeOrder = int.TryParse(inputText, out var weighBridgeOrder) ? weighBridgeOrder : null;
+                    SetReportDates(reportRequestModel);
                     break;
 
                 case ReportTypes.MouseSpecificReport:
-                    var inputTextMouseNo = ReportRequestInputTextBox.Text;
-                    var inputTextMouseNoText = inputTextMouseNo?.Split("-");
-                    var includeWeighBridgeFilterMouseSpecific = inputTextMouseNoText?.Length > 1;
-                    if (string.IsNullOrEmpty(inputTextMouseNo))
-                    {
-                        EndOfProcessInformation("Lütfen Maus No giriniz.");
-                    }
-                    else
-                    {
-                        ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                        reportRequestModel.IncludeDates = ReportRequestIncludeDatesOrHasDamageReportCheckBox.Checked;
-                        reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextMouseNoText?[0];
-                        if (reportRequestModel.IncludeDates)
-                        {
-                            reportRequestModel.StartDate = ReportRequestStartDateDateTimePicker.Value;
-                            reportRequestModel.EndDate = ReportRequestEndDateDateTimePicker.Value;
-                        }
-                        reportRequestModel.IncludeWeighBridge = includeWeighBridgeFilterMouseSpecific;
-                        if (reportRequestModel.IncludeWeighBridge)
-                        {
-                            reportRequestModel.WeighBridgeOrder = int.TryParse(inputTextMouseNoText?[1], out var weighBridgeOrderMouseSpecificInt) ? weighBridgeOrderMouseSpecificInt : null;
-                        }
-                        _reportDataAnalyzer.AnalyzeMouseSpecificReport(reportRequestModel);
-                        EndOfProcessInformation("Rapor hazırlandı.");
-                    }
-                    break;
-
                 case ReportTypes.MouseTotalFarmerReport:
-                    var inputTextMouseNoForTotalFarmer = ReportRequestInputTextBox.Text;
-                    var inputTextMouseNoForTotalFarmerText = inputTextMouseNoForTotalFarmer?.Split("-");
-                    var includeWeighBridgeFilterMouseTotal = inputTextMouseNoForTotalFarmerText?.Length > 1;
-                    if (string.IsNullOrEmpty(inputTextMouseNoForTotalFarmer))
+                    // Giriş "MausNo" ya da "MausNo-KantarNo" şeklinde.
+                    var mouseNoParts = inputText.Split("-");
+                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = mouseNoParts[0];
+                    reportRequestModel.IncludeDates = checkBoxChecked;
+                    if (reportRequestModel.IncludeDates)
                     {
-                        EndOfProcessInformation("Lütfen Maus No giriniz.");
+                        SetReportDates(reportRequestModel);
                     }
-                    else
+                    reportRequestModel.IncludeWeighBridge = mouseNoParts.Length > 1;
+                    if (reportRequestModel.IncludeWeighBridge)
                     {
-                        ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                        reportRequestModel.IncludeDates = ReportRequestIncludeDatesOrHasDamageReportCheckBox.Checked;
-                        reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextMouseNoForTotalFarmerText?[0];
-                        if (reportRequestModel.IncludeDates)
-                        {
-                            reportRequestModel.StartDate = ReportRequestStartDateDateTimePicker.Value;
-                            reportRequestModel.EndDate = ReportRequestEndDateDateTimePicker.Value;
-                        }
-                        reportRequestModel.IncludeWeighBridge = includeWeighBridgeFilterMouseTotal;
-                        if (reportRequestModel.IncludeWeighBridge)
-                        {
-                            reportRequestModel.WeighBridgeOrder = int.TryParse(inputTextMouseNoForTotalFarmerText?[1], out var weighBridgeOrderMouseTotalInt) ? weighBridgeOrderMouseTotalInt : null;
-                        }
-                        _reportDataAnalyzer.AnalyzeMouseTotalFarmerReport(reportRequestModel);
-                        EndOfProcessInformation("Rapor hazırlandı.");
-                    }
-                    break;
-
-                case ReportTypes.FactoryGroupNoReport:
-                    var inputTextGroupNo = ReportRequestInputTextBox.Text;
-                    if (string.IsNullOrEmpty(inputTextGroupNo))
-                    {
-                        EndOfProcessInformation("Lütfen Grup No giriniz.");
-                    }
-                    else
-                    {
-                        ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                        reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextGroupNo;
-                        _reportDataAnalyzer.AnalyzeFactoryGroupNoReport(reportRequestModel);
-                        EndOfProcessInformation("Rapor hazırlandı.");
+                        reportRequestModel.WeighBridgeOrder = int.TryParse(mouseNoParts[1], out var mouseWeighBridgeOrder) ? mouseWeighBridgeOrder : null;
                     }
                     break;
 
                 case ReportTypes.FactoryVillageReport:
-                    reportRequestModel.IncludeDates = ReportRequestIncludeDatesOrHasDamageReportCheckBox.Checked;
+                    reportRequestModel.IncludeDates = checkBoxChecked;
                     if (reportRequestModel.IncludeDates)
                     {
-                        reportRequestModel.StartDate = ReportRequestStartDateDateTimePicker.Value;
-                        reportRequestModel.EndDate = ReportRequestEndDateDateTimePicker.Value;
+                        SetReportDates(reportRequestModel);
                     }
-                    ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                    _reportDataAnalyzer.AnalyzeFactoryVillageReport(reportRequestModel);
-                    EndOfProcessInformation("Rapor hazırlandı.");
                     break;
 
                 case ReportTypes.DidNotDeliveredFarmersReport:
-                    var inputTextWeighBridgeOrder = ReportRequestInputTextBox.Text;
-                    reportRequestModel.IncludeWeighBridge = !string.IsNullOrEmpty(inputTextWeighBridgeOrder);
-                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextWeighBridgeOrder;
-                    reportRequestModel.IncludeHasDamageReport = ReportRequestIncludeDatesOrHasDamageReportCheckBox.Checked;
-                    ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                    _reportDataAnalyzer.AnalyzeDidNotDeliveredFarmersReport(reportRequestModel);
-                    EndOfProcessInformation("Rapor hazırlandı.");
+                case ReportTypes.DidNotFilledPunishmentLimitFarmersReport:
+                    // Kantar no opsiyonel; checkbox burada "Hasar tespit raporluları dahil et" anlamında.
+                    reportRequestModel.IncludeWeighBridge = hasInput;
+                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputText;
+                    reportRequestModel.IncludeHasDamageReport = checkBoxChecked;
                     break;
 
                 case ReportTypes.FilledPunishmentLimitFarmersReport:
-                    var inputTextWeighBridgeOrderForFilled = ReportRequestInputTextBox.Text;
-                    reportRequestModel.IncludeWeighBridge = !string.IsNullOrEmpty(inputTextWeighBridgeOrderForFilled);
-                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextWeighBridgeOrderForFilled;
-                    ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                    _reportDataAnalyzer.AnalyzeFilledPunishmentLimitFarmersReport(reportRequestModel);
-                    EndOfProcessInformation("Rapor hazırlandı.");
-                    break;
-
-                case ReportTypes.DidNotFilledPunishmentLimitFarmersReport:
-                    var inputTextWeighBridgeOrderForNotFilled = ReportRequestInputTextBox.Text;
-                    reportRequestModel.IncludeWeighBridge = !string.IsNullOrEmpty(inputTextWeighBridgeOrderForNotFilled);
-                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextWeighBridgeOrderForNotFilled;
-                    reportRequestModel.IncludeHasDamageReport = ReportRequestIncludeDatesOrHasDamageReportCheckBox.Checked;
-                    ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                    _reportDataAnalyzer.AnalyzeDidNotFilledPunishmentLimitFarmersReport(reportRequestModel);
-                    EndOfProcessInformation("Rapor hazırlandı.");
-                    break;
-
                 case ReportTypes.FilledCommitmentTonnageFarmersReport:
-                    var inputTextWeighBridgeOrderForFilledCommitment = ReportRequestInputTextBox.Text;
-                    reportRequestModel.IncludeWeighBridge = !string.IsNullOrEmpty(inputTextWeighBridgeOrderForFilledCommitment);
-                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextWeighBridgeOrderForFilledCommitment;
-                    ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                    _reportDataAnalyzer.AnalyzeFilledCommitmentTonnageFarmersReport(reportRequestModel);
-                    EndOfProcessInformation("Rapor hazırlandı.");
-                    break;
-
                 case ReportTypes.HasDamageReportFarmersReport:
-                    var inputTextWeighBridgeOrderForDamageReport = ReportRequestInputTextBox.Text;
-                    reportRequestModel.IncludeWeighBridge = !string.IsNullOrEmpty(inputTextWeighBridgeOrderForDamageReport);
-                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextWeighBridgeOrderForDamageReport;
-                    ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                    _reportDataAnalyzer.AnalyzeHasDamageReportFarmersReport(reportRequestModel);
-                    EndOfProcessInformation("Rapor hazırlandı.");
+                    // Kantar no opsiyonel.
+                    reportRequestModel.IncludeWeighBridge = hasInput;
+                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputText;
                     break;
 
                 case ReportTypes.FactoryCompareReport:
-                    var inputTextIdentityNo = ReportRequestInputTextBox.Text;
-                    reportRequestModel.IncludeIdentityNo = !string.IsNullOrEmpty(inputTextIdentityNo);
-                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputTextIdentityNo;
-                    ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-                    _reportDataAnalyzer.AnalyzeFactoryCompareReport(reportRequestModel);
-                    EndOfProcessInformation("Rapor hazırlandı.");
+                    // TC kimlik no opsiyonel.
+                    reportRequestModel.IncludeIdentityNo = hasInput;
+                    reportRequestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo = inputText;
                     break;
             }
+            return reportRequestModel;
+        }
+
+        private void SetReportDates(ReportRequestModel reportRequestModel)
+        {
+            reportRequestModel.StartDate = ReportRequestStartDateDateTimePicker.Value;
+            reportRequestModel.EndDate = ReportRequestEndDateDateTimePicker.Value;
+        }
+
+        private Action<ReportRequestModel> GetReportGenerator(ReportTypes reportType)
+        {
+            return reportType switch
+            {
+                ReportTypes.PersonalizedReport => _reportDataAnalyzer.AnalyzePersonalizedReport,
+                ReportTypes.MouseGroupWithDateReport => _reportDataAnalyzer.AnalyzeMouseGroupWithDateReport,
+                ReportTypes.MouseSpecificReport => _reportDataAnalyzer.AnalyzeMouseSpecificReport,
+                ReportTypes.MouseTotalFarmerReport => _reportDataAnalyzer.AnalyzeMouseTotalFarmerReport,
+                ReportTypes.FactoryGroupNoReport => _reportDataAnalyzer.AnalyzeFactoryGroupNoReport,
+                ReportTypes.FactoryVillageReport => _reportDataAnalyzer.AnalyzeFactoryVillageReport,
+                ReportTypes.DidNotDeliveredFarmersReport => _reportDataAnalyzer.AnalyzeDidNotDeliveredFarmersReport,
+                ReportTypes.FilledPunishmentLimitFarmersReport => _reportDataAnalyzer.AnalyzeFilledPunishmentLimitFarmersReport,
+                ReportTypes.DidNotFilledPunishmentLimitFarmersReport => _reportDataAnalyzer.AnalyzeDidNotFilledPunishmentLimitFarmersReport,
+                ReportTypes.FilledCommitmentTonnageFarmersReport => _reportDataAnalyzer.AnalyzeFilledCommitmentTonnageFarmersReport,
+                ReportTypes.HasDamageReportFarmersReport => _reportDataAnalyzer.AnalyzeHasDamageReportFarmersReport,
+                ReportTypes.FactoryCompareReport => _reportDataAnalyzer.AnalyzeFactoryCompareReport,
+                _ => throw new ArgumentOutOfRangeException(nameof(reportType), reportType, "Bilinmeyen rapor türü."),
+            };
         }
 
         private void ReportRequestInputTextBox_KeyUp(object sender, KeyEventArgs e)

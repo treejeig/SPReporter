@@ -1,15 +1,8 @@
-﻿using Microsoft.VisualBasic.Devices;
-using SPReporter.DataModel;
+﻿using SPReporter.DataModel;
 using SPReporter.DataModel.ReportModels;
 using SPReporter.Helpers;
-using System;
-using System.Collections.Generic;
 using System.Data;
 using System.Data.SQLite;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using System.Xml;
 using static SPReporter.Helpers.StaticValuesAndHelpers;
 
 namespace SPReporter.DataAccess
@@ -59,7 +52,7 @@ namespace SPReporter.DataAccess
             List<PersonalizedReportModel> reportDataList = new List<PersonalizedReportModel>();
             string query = "select * from report_data where group_no = $groupNo and order_no = $orderNo order by exit_date";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             cmd.Parameters.AddWithValue("$groupNo", groupNo);
             cmd.Parameters.AddWithValue("$orderNo", orderNo);
             using (var reader = cmd.ExecuteReader())
@@ -91,7 +84,7 @@ namespace SPReporter.DataAccess
             }
             query += " group by rd.mouse_no order by rd.mouse_no";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             cmd.Parameters.AddWithValue("$startDate", startDate);
             cmd.Parameters.AddWithValue("$endDate", endDate);
             if (includeWeighBridge)
@@ -131,7 +124,7 @@ namespace SPReporter.DataAccess
             }
             query += " order by rd.exit_date";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             cmd.Parameters.AddWithValue("$mouseNo", mouseNo);
             if (includeDates)
             {
@@ -185,7 +178,7 @@ namespace SPReporter.DataAccess
 
             query += " group by rd.group_no, rd.order_no order by rd.group_no, rd.order_no";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             cmd.Parameters.AddWithValue("$mouseNo", mouseNo);
             if (includeDates)
             {
@@ -215,7 +208,7 @@ namespace SPReporter.DataAccess
             List<FactoryGroupNoReportModel> reportDataList = new List<FactoryGroupNoReportModel>();
             string query = "select rd.group_no, rd.order_no, rd.name_surname, rd.weigh_bridge, rd.village, f.commitment_tonnage, sum(rd.without_tare) as without_tare_total, sum(rd.without_wastage) as without_wastage_total from report_data rd inner join farmers f on rd.group_no = f.group_no and rd.order_no = f.order_no where rd.group_no = $groupNo group by rd.group_no, rd.order_no order by rd.order_no";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             cmd.Parameters.AddWithValue("$groupNo", groupNo);
             using (var reader = cmd.ExecuteReader())
             {
@@ -241,7 +234,7 @@ namespace SPReporter.DataAccess
             }
             query += " group by area, weigh_bridge, village order by wbo.order_value";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             if (includeDates)
             {
                 cmd.Parameters.AddWithValue("$startDate", startDate);
@@ -264,13 +257,13 @@ namespace SPReporter.DataAccess
         public List<FilledPunishmentLimitFarmersReportModel> GetReportDataForFilledPunishmentLimitFarmersReport(int? weighBridgeOrder, bool includeWeighBridge)
         {
             List<FilledPunishmentLimitFarmersReportModel> reportDataList = new List<FilledPunishmentLimitFarmersReportModel>();
-            string query = "select f.group_no, f.order_no, f.weigh_bridge, f.village, f.name_surname, f.commitment_tonnage, (f.commitment_tonnage * 0.9) as punishment_limit, t.without_wastage_total from (select rd.group_no, rd.order_no, (sum(rd.without_wastage) * 0.001) as without_wastage_total from report_data rd group by rd.group_no, rd.order_no) t inner join farmers f on t.group_no = f.group_no and t.order_no = f.order_no";
+            string query = "select f.group_no, f.order_no, f.weigh_bridge, f.village, f.name_surname, f.commitment_tonnage, (f.commitment_tonnage * $punishmentLimitRate) as punishment_limit, t.without_wastage_total from (select rd.group_no, rd.order_no, (sum(rd.without_wastage) * 0.001) as without_wastage_total from report_data rd group by rd.group_no, rd.order_no) t inner join farmers f on t.group_no = f.group_no and t.order_no = f.order_no";
             if (includeWeighBridge)
             {
                 query += " inner join weigh_bridge_orders wbo on f.weigh_bridge = wbo.weigh_bridge_name";
             }
 
-            query += " where (t.without_wastage_total) >= (f.commitment_tonnage * 0.9)";
+            query += " where (t.without_wastage_total) >= (f.commitment_tonnage * $punishmentLimitRate)";
             
             if (includeWeighBridge)
             {
@@ -278,7 +271,8 @@ namespace SPReporter.DataAccess
             }
             query += " order by f.group_no, f.order_no";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            cmd.Parameters.AddWithValue("$punishmentLimitRate", _punishmentLimitRate);
             if (includeWeighBridge)
             {
                 cmd.Parameters.AddWithValue("$weighBridgeOrder", weighBridgeOrder);
@@ -300,13 +294,13 @@ namespace SPReporter.DataAccess
         public List<NotFilledPunishmentLimitFarmersReportModel> GetReportDataForNotFilledPunishmentLimitFarmersReport(int? weighBridgeOrder, bool includeWeighBridge, bool includeHasDamageReport)
         {
             List<NotFilledPunishmentLimitFarmersReportModel> reportDataList = new List<NotFilledPunishmentLimitFarmersReportModel>();
-            string query = "select f.group_no, f.order_no, f.weigh_bridge, f.village, f.name_surname, f.commitment_tonnage, (f.commitment_tonnage * 0.9) as punishment_limit, t.without_wastage_total, f.has_damage_report from (select rd.group_no, rd.order_no, (sum(rd.without_wastage) * 0.001) as without_wastage_total from report_data rd group by rd.group_no, rd.order_no) t inner join farmers f on t.group_no = f.group_no and t.order_no = f.order_no";
+            string query = "select f.group_no, f.order_no, f.weigh_bridge, f.village, f.name_surname, f.commitment_tonnage, (f.commitment_tonnage * $punishmentLimitRate) as punishment_limit, t.without_wastage_total, f.has_damage_report from (select rd.group_no, rd.order_no, (sum(rd.without_wastage) * 0.001) as without_wastage_total from report_data rd group by rd.group_no, rd.order_no) t inner join farmers f on t.group_no = f.group_no and t.order_no = f.order_no";
             if (includeWeighBridge)
             {
                 query += " inner join weigh_bridge_orders wbo on f.weigh_bridge = wbo.weigh_bridge_name";
             }
 
-            query += " where (t.without_wastage_total) < (f.commitment_tonnage * 0.9)";
+            query += " where (t.without_wastage_total) < (f.commitment_tonnage * $punishmentLimitRate)";
             
             if (includeWeighBridge)
             {
@@ -318,7 +312,8 @@ namespace SPReporter.DataAccess
             }
             query += " order by f.group_no, f.order_no";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            cmd.Parameters.AddWithValue("$punishmentLimitRate", _punishmentLimitRate);
             if (includeWeighBridge)
             {
                 cmd.Parameters.AddWithValue("$weighBridgeOrder", weighBridgeOrder);
@@ -354,7 +349,7 @@ namespace SPReporter.DataAccess
             }
             query += " order by f.group_no, f.order_no";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             if (includeWeighBridge)
             {
                 cmd.Parameters.AddWithValue("$weighBridgeOrder", weighBridgeOrder);
@@ -378,7 +373,7 @@ namespace SPReporter.DataAccess
             var weighBridges = new List<string>();
             string query = "select distinct rd.weigh_bridge from report_data rd where rd.weigh_bridge not in (select weigh_bridge_name from weigh_bridge_orders where weigh_bridge_name is not null)";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             using (var reader = cmd.ExecuteReader())
             {
                 while (reader.Read())
@@ -408,7 +403,7 @@ namespace SPReporter.DataAccess
                     break;
             }
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             using (var reader = cmd.ExecuteReader())
             {
                 if (reader.HasRows)
@@ -579,7 +574,7 @@ namespace SPReporter.DataAccess
             long count = 0;
             string query = "select count(1) as count from report_data";
             CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
             using (var reader = cmd.ExecuteReader())
             {
                 if (reader.HasRows)

@@ -1,18 +1,9 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Data.Entity.Infrastructure.Design;
-using System.DirectoryServices.ActiveDirectory;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using FastReport;
+﻿using FastReport;
 using FastReport.Export.PdfSimple;
 using OfficeOpenXml;
 using SPReporter.DataAccess;
 using SPReporter.DataModel;
 using SPReporter.DataModel.ReportModels;
-using SPReporter.ExcelDataReader;
-using static System.Windows.Forms.VisualStyles.VisualStyleElement.TaskBand;
 using static SPReporter.Helpers.StaticValuesAndHelpers;
 
 namespace SPReporter.Helpers
@@ -35,38 +26,18 @@ namespace SPReporter.Helpers
             double? withoutWastageTotal = reportData.Sum(x => x.WithoutWastage);
             double? averagePrice = priceTotal / withoutWastageTotal;
             double? withoutWastageTotalInTonnage = withoutWastageTotal / 1000;
-            double? punishmentLimit = farmer.CommitmentTonnage * 0.9;
+            double? punishmentLimit = farmer.CommitmentTonnage * _punishmentLimitRate;
             double? leftToPunishmentLimit = SetToZeroIfNegative(punishmentLimit - withoutWastageTotalInTonnage);
-            var fileMainName = $"01_{groupNoInt}_{orderNoInt}_{farmer.NameSurname?.Replace(" ", "_").ToLower()}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var fileMainName = $"01_{groupNoInt}_{orderNoInt}_{ToFileNamePart(farmer.NameSurname)}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "personalized_report.frx", "PersonalizedReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/personalized_report.frx");
-                    report.RegisterData(reportData, "PersonalizedReportModelRef");
-                    report.SetParameterValue("DigestionPrice", digestionPrice.DigestionPrice);
-                    report.SetParameterValue("CommitmentTonnage", farmer.CommitmentTonnage);
-                    report.SetParameterValue("PunishmentLimit", punishmentLimit);
-                    report.SetParameterValue("LeftToPunishmentLimit", leftToPunishmentLimit);
-                    report.SetParameterValue("AveragePrice", averagePrice);
-                    report.Prepare();
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<PersonalizedReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["DigestionPrice"] = digestionPrice.DigestionPrice,
+                ["CommitmentTonnage"] = farmer.CommitmentTonnage,
+                ["PunishmentLimit"] = punishmentLimit,
+                ["LeftToPunishmentLimit"] = leftToPunishmentLimit,
+                ["AveragePrice"] = averagePrice,
+            });
         }
 
         public void AnalyzeMouseGroupWithDateReport(ReportRequestModel requestModel)
@@ -77,40 +48,18 @@ namespace SPReporter.Helpers
             var weighBridgeOrder = requestModel.WeighBridgeOrder;
             var reportData = _reportDataController.GetReportDataForMouseGroupWithDateReport(startDate, endDate, includeWeighBridge, weighBridgeOrder);
             var weighBridgeName = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridge;
-            var weighBridgeSpecificFileText = includeWeighBridge ? $"_{weighBridgeName?.Replace(" ", "_").ToLower()}_kantarı" : string.Empty;
-            var dateSpecificFileText = $"_başlangıç_{startDate?.ToString("dd_MM_yyyy")}_bitiş_{endDate?.ToString("dd_MM_yyyy")}_tarih";
-            var filteredFileText = includeWeighBridge ? weighBridgeSpecificFileText : string.Empty;
-            filteredFileText += dateSpecificFileText + "_filtreli";
-            var fileMainName = $"02_maus_dökümü{filteredFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var weighBridgeSpecificFileText = includeWeighBridge ? $"_{ToFileNamePart(weighBridgeName)}_kantarı" : string.Empty;
+            var filteredFileText = weighBridgeSpecificFileText + DateRangeFileText(startDate, endDate) + "_filtreli";
+            var fileMainName = $"02_maus_dökümü{filteredFileText}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "mouse_group_with_date_report.frx", "MouseGroupWithDateReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/mouse_group_with_date_report.frx");
-                    report.RegisterData(reportData, "MouseGroupWithDateReportModelRef");
-                    report.SetParameterValue("WeighBridgeFiltered", includeWeighBridge);
-                    report.SetParameterValue("WeighBridgeName", weighBridgeName);
-                    report.SetParameterValue("DateFiltered", true);
-                    report.SetParameterValue("StartDate", startDate?.ToString("dd/MM/yyyy"));
-                    report.SetParameterValue("EndDate", endDate?.ToString("dd/MM/yyyy"));
-                    report.Prepare();
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<MouseGroupWithDateReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["WeighBridgeFiltered"] = includeWeighBridge,
+                ["WeighBridgeName"] = weighBridgeName,
+                ["DateFiltered"] = true,
+                ["StartDate"] = startDate?.ToString("dd/MM/yyyy"),
+                ["EndDate"] = endDate?.ToString("dd/MM/yyyy"),
+            });
         }
 
         public void AnalyzeMouseSpecificReport(ReportRequestModel requestModel)
@@ -123,41 +72,17 @@ namespace SPReporter.Helpers
             var weighBridgeOrder = requestModel.WeighBridgeOrder;
             var reportData = _reportDataController.GetReportDataForMouseSpecificReport(mouseNoInt, includeDates, includeWeighBridge, startDate, endDate, weighBridgeOrder);
             var weighBridgeName = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridge;
-            var dateSpecificFileText = includeDates ? $"_başlangıç_{startDate?.ToString("dd_MM_yyyy")}_bitiş_{endDate?.ToString("dd_MM_yyyy")}_tarih" : string.Empty;
-            var weighBridgeSpecificFileText = includeWeighBridge ? $"_{weighBridgeName?.Replace(" ", "_").ToLower()}_kantarı" : string.Empty;
-            var filteredFileText = (includeDates || includeWeighBridge) ? weighBridgeSpecificFileText + dateSpecificFileText + "_filtreli" : string.Empty;
-            var fileMainName = $"03_maus_no_{mouseNoInt}_özel_dökümü{filteredFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var fileMainName = $"03_maus_no_{mouseNoInt}_özel_dökümü{MouseFilterFileText(includeDates, includeWeighBridge, weighBridgeName, startDate, endDate)}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "mouse_specific_report.frx", "MouseSpecificReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/mouse_specific_report.frx");
-                    report.RegisterData(reportData, "MouseSpecificReportModelRef");
-                    report.SetParameterValue("MouseNo", mouseNoInt);
-                    report.SetParameterValue("WeighBridgeFiltered", includeWeighBridge);
-                    report.SetParameterValue("WeighBridgeName", weighBridgeName);
-                    report.SetParameterValue("DateFiltered", includeDates);
-                    report.SetParameterValue("StartDate", startDate != null ? startDate?.ToString("dd/MM/yyyy") : DateTime.Now);
-                    report.SetParameterValue("EndDate", endDate != null ? endDate?.ToString("dd/MM/yyyy") : DateTime.Now);
-                    report.Prepare();
-                    
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<MouseSpecificReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["MouseNo"] = mouseNoInt,
+                ["WeighBridgeFiltered"] = includeWeighBridge,
+                ["WeighBridgeName"] = weighBridgeName,
+                ["DateFiltered"] = includeDates,
+                ["StartDate"] = DateParameter(startDate),
+                ["EndDate"] = DateParameter(endDate),
+            });
         }
 
         public void AnalyzeMouseTotalFarmerReport(ReportRequestModel requestModel)
@@ -170,41 +95,17 @@ namespace SPReporter.Helpers
             var weighBridgeOrder = requestModel.WeighBridgeOrder;
             var reportData = _reportDataController.GetReportDataForMouseTotalFarmerReport(mouseNoInt, includeDates, includeWeighBridge, startDate, endDate, weighBridgeOrder);
             var weighBridgeName = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridgeName;
-            var dateSpecificFileText = includeDates ? $"_başlangıç_{startDate?.ToString("dd_MM_yyyy")}_bitiş_{endDate?.ToString("dd_MM_yyyy")}_tarih" : string.Empty;
-            var weighBridgeSpecificFileText = includeWeighBridge ? $"_{weighBridgeName?.Replace(" ", "_").ToLower()}_kantarı" : string.Empty;
-            var filteredFileText = (includeDates || includeWeighBridge) ? weighBridgeSpecificFileText + dateSpecificFileText + "_filtreli" : string.Empty;
-            var fileMainName = $"04_maus_no_{mouseNoInt}_kişi_gruplu_özel_dökümü{filteredFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var fileMainName = $"04_maus_no_{mouseNoInt}_kişi_gruplu_özel_dökümü{MouseFilterFileText(includeDates, includeWeighBridge, weighBridgeName, startDate, endDate)}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "mouse_total_farmer_report.frx", "MouseTotalFarmerReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/mouse_total_farmer_report.frx");
-                    report.RegisterData(reportData, "MouseTotalFarmerReportModelRef");
-                    report.SetParameterValue("MouseNo", mouseNoInt);
-                    report.SetParameterValue("WeighBridgeFiltered", includeWeighBridge);
-                    report.SetParameterValue("WeighBridgeName", weighBridgeName);
-                    report.SetParameterValue("DateFiltered", includeDates);
-                    report.SetParameterValue("StartDate", startDate != null ? startDate?.ToString("dd/MM/yyyy") : DateTime.Now);
-                    report.SetParameterValue("EndDate", endDate != null ? endDate?.ToString("dd/MM/yyyy") : DateTime.Now);
-                    report.Prepare();
-                   
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<MouseTotalFarmerReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["MouseNo"] = mouseNoInt,
+                ["WeighBridgeFiltered"] = includeWeighBridge,
+                ["WeighBridgeName"] = weighBridgeName,
+                ["DateFiltered"] = includeDates,
+                ["StartDate"] = DateParameter(startDate),
+                ["EndDate"] = DateParameter(endDate),
+            });
         }
 
         public void AnalyzeFactoryGroupNoReport(ReportRequestModel requestModel)
@@ -212,35 +113,15 @@ namespace SPReporter.Helpers
             int.TryParse(requestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo, out var groupNoInt);
             var reportData = _reportDataController.GetReportDataForFactoryGroupNoReport(groupNoInt);
             var weighBridge = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridge;
-            var village = reportData.Count == 0 ? string.Empty :  reportData.First().Village;
-            var fileMainName = $"05_fabrika_grup_{groupNoInt}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var village = reportData.Count == 0 ? string.Empty : reportData.First().Village;
+            var fileMainName = $"05_fabrika_grup_{groupNoInt}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "factory_group_report.frx", "FactoryGroupNoReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/factory_group_report.frx");
-                    report.RegisterData(reportData, "FactoryGroupNoReportModelRef");
-                    report.SetParameterValue("GroupNo", groupNoInt);
-                    report.SetParameterValue("WeighBridge", weighBridge);
-                    report.SetParameterValue("Village", village);
-                    report.Prepare();
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<FactoryGroupNoReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["GroupNo"] = groupNoInt,
+                ["WeighBridge"] = weighBridge,
+                ["Village"] = village,
+            });
         }
 
         public void AnalyzeFactoryVillageReport(ReportRequestModel requestModel)
@@ -252,9 +133,8 @@ namespace SPReporter.Helpers
             var villageCommitmentTonnageData = _reportDataController.GetCommitmentTonnageTotal(CommitmentTonnageTotalTypes.Village);
             var weighBridgeCommitmentTonnageData = _reportDataController.GetCommitmentTonnageTotal(CommitmentTonnageTotalTypes.WeighBridge);
             var areaCommitmentTonnageData = _reportDataController.GetCommitmentTonnageTotal(CommitmentTonnageTotalTypes.Area);
-            var dateSpecificFileText = includeDates ? $"_başlangıç_{startDate?.ToString("dd_MM_yyyy")}_bitiş_{endDate?.ToString("dd_MM_yyyy")}_tarih" : string.Empty;
-            var filteredFileText = includeDates ? dateSpecificFileText + "_filtreli" : string.Empty;
-            var fileMainName = $"06_fabrika_köy{filteredFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var filteredFileText = includeDates ? DateRangeFileText(startDate, endDate) + "_filtreli" : string.Empty;
+            var fileMainName = $"06_fabrika_köy{filteredFileText}_{Timestamp()}";
             var reportList = new List<FactoryVillageReportReportModel>();
 
             // Eşleşmeyen kayıtları ilk hatada durmak yerine topluyoruz; böylece kullanıcı tüm sorunları tek seferde görür.
@@ -353,15 +233,13 @@ namespace SPReporter.Helpers
                     "Çözüm: İsimleri iki dosyada aynı yazın ya da farmer_data_report_data_mappings tablosuna eşleştirme ekleyip üretici listesini tekrar yükleyin.");
             }
 
-            Directory.CreateDirectory(_pdfReportsPath);
-            Report report = new Report();
-            report.Load(Application.StartupPath + "ReportsStyles/factory_village_report.frx");
-            report.RegisterData(reportList, "FactoryVillageReportReportModelRef");
-            report.SetParameterValue("DateFiltered", includeDates);
-            report.SetParameterValue("StartDate", startDate != null ? startDate?.ToString("dd/MM/yyyy") : DateTime.Now);
-            report.SetParameterValue("EndDate", endDate != null ? endDate?.ToString("dd/MM/yyyy") : DateTime.Now);
-            report.Prepare();
-            ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
+            // Bu rapor iç içe (bölge > kantar > köy) olduğu için sadece PDF olarak üretiliyor.
+            ExportPdfReport(reportList, fileMainName, "factory_village_report.frx", "FactoryVillageReportReportModelRef", new()
+            {
+                ["DateFiltered"] = includeDates,
+                ["StartDate"] = DateParameter(startDate),
+                ["EndDate"] = DateParameter(endDate),
+            });
         }
 
         public void AnalyzeDidNotDeliveredFarmersReport(ReportRequestModel requestModel)
@@ -371,37 +249,14 @@ namespace SPReporter.Helpers
             var includeHasDamageReport = requestModel.IncludeHasDamageReport;
             var reportData = _farmerDataController.GetReportDataForDidNotDeliveredFarmersReport(weighBridgeOrderInt, includeWeighBridge, includeHasDamageReport);
             var weighBridgeName = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridge;
-            var weighBridgeFileText = includeWeighBridge ? $"_{weighBridgeName?.Replace(" ", ("_")).ToLower()}_kantarı_filtreli" : string.Empty;
-            var damageReportFileText = $"_hasar_tespit_raporlular_{(includeHasDamageReport ? "dahil" : "hariç")}";
-            var fileMainName = $"07_tesellüm_yapmayan_çiftçiler{damageReportFileText}{weighBridgeFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var fileMainName = $"07_tesellüm_yapmayan_çiftçiler{DamageReportFileText(includeHasDamageReport)}{WeighBridgeFilterFileText(includeWeighBridge, weighBridgeName)}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "did_not_delivered_farmers_report.frx", "DidNotDeliveredFarmerReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/did_not_delivered_farmers_report.frx");
-                    report.RegisterData(reportData, "DidNotDeliveredFarmerReportModelRef");
-                    report.SetParameterValue("WeighBridgeFiltered", includeWeighBridge);
-                    report.SetParameterValue("WeighBridgeName", weighBridgeName);
-                    report.SetParameterValue("IncludeHasDamageReport", includeHasDamageReport);
-                    report.Prepare();
-                    
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<DidNotDeliveredFarmerReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["WeighBridgeFiltered"] = includeWeighBridge,
+                ["WeighBridgeName"] = weighBridgeName,
+                ["IncludeHasDamageReport"] = includeHasDamageReport,
+            });
         }
 
         public void AnalyzeFilledPunishmentLimitFarmersReport(ReportRequestModel requestModel)
@@ -410,36 +265,14 @@ namespace SPReporter.Helpers
             var includeWeighBridge = requestModel.IncludeWeighBridge;
             var reportData = _reportDataController.GetReportDataForFilledPunishmentLimitFarmersReport(weighBridgeOrderInt, includeWeighBridge);
             var weighBridgeName = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridge;
-            var weighBridgeFileText = includeWeighBridge ? $"_{weighBridgeName?.Replace(" ", ("_")).ToLower()}_kantarı_filtreli" : string.Empty;
-            var fileMainName = $"08_ceza_sınırını_dolduran_çiftçiler{weighBridgeFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var fileMainName = $"08_ceza_sınırını_dolduran_çiftçiler{WeighBridgeFilterFileText(includeWeighBridge, weighBridgeName)}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "filled_punishment_limit_farmers_report.frx", "FilledPunishmentLimitFarmersReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/filled_punishment_limit_farmers_report.frx");
-                    report.RegisterData(reportData, "FilledPunishmentLimitFarmersReportModelRef");
-                    report.SetParameterValue("WeighBridgeFiltered", includeWeighBridge);
-                    report.SetParameterValue("WeighBridgeName", weighBridgeName);
-                    report.SetParameterValue("TotalFarmerCount", _farmerDataController.GetFarmerCount(weighBridgeOrderInt, includeWeighBridge));
-                    report.Prepare();
-                    
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<FilledPunishmentLimitFarmersReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["WeighBridgeFiltered"] = includeWeighBridge,
+                ["WeighBridgeName"] = weighBridgeName,
+                ["TotalFarmerCount"] = _farmerDataController.GetFarmerCount(weighBridgeOrderInt, includeWeighBridge),
+            });
         }
 
         public void AnalyzeDidNotFilledPunishmentLimitFarmersReport(ReportRequestModel requestModel)
@@ -449,38 +282,15 @@ namespace SPReporter.Helpers
             var includeHasDamageReport = requestModel.IncludeHasDamageReport;
             var reportData = _reportDataController.GetReportDataForNotFilledPunishmentLimitFarmersReport(weighBridgeOrderInt, includeWeighBridge, includeHasDamageReport);
             var weighBridgeName = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridge;
-            var weighBridgeFileText = includeWeighBridge ? $"_{weighBridgeName?.Replace(" ", ("_")).ToLower()}_kantarı_filtreli" : string.Empty;
-            var damageReportFileText = $"_hasar_tespit_raporlular_{(includeHasDamageReport ? "dahil" : "hariç")}";
-            var fileMainName = $"09_ceza_sınırını_doldurmayan_çiftçiler{damageReportFileText}{weighBridgeFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var fileMainName = $"09_ceza_sınırını_doldurmayan_çiftçiler{DamageReportFileText(includeHasDamageReport)}{WeighBridgeFilterFileText(includeWeighBridge, weighBridgeName)}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "did_not_filled_punishment_limit_farmers_report.frx", "NotFilledPunishmentLimitFarmersReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/did_not_filled_punishment_limit_farmers_report.frx");
-                    report.RegisterData(reportData, "NotFilledPunishmentLimitFarmersReportModelRef");
-                    report.SetParameterValue("WeighBridgeFiltered", includeWeighBridge);
-                    report.SetParameterValue("WeighBridgeName", weighBridgeName);
-                    report.SetParameterValue("IncludeHasDamageReport", includeHasDamageReport);
-                    report.SetParameterValue("TotalFarmerCount", _farmerDataController.GetFarmerCount(weighBridgeOrderInt, includeWeighBridge));
-                    report.Prepare();
-                    
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<NotFilledPunishmentLimitFarmersReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["WeighBridgeFiltered"] = includeWeighBridge,
+                ["WeighBridgeName"] = weighBridgeName,
+                ["IncludeHasDamageReport"] = includeHasDamageReport,
+                ["TotalFarmerCount"] = _farmerDataController.GetFarmerCount(weighBridgeOrderInt, includeWeighBridge),
+            });
         }
 
         public void AnalyzeFilledCommitmentTonnageFarmersReport(ReportRequestModel requestModel)
@@ -489,36 +299,14 @@ namespace SPReporter.Helpers
             var includeWeighBridge = requestModel.IncludeWeighBridge;
             var reportData = _reportDataController.GetReportDataForFilledCommitmentTonnageFarmersReport(weighBridgeOrderInt, includeWeighBridge);
             var weighBridgeName = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridge;
-            var weighBridgeFileText = includeWeighBridge ? $"_{weighBridgeName?.Replace(" ", ("_")).ToLower()}_kantarı_filtreli" : string.Empty;
-            var fileMainName = $"10_kotasını_geçen_çiftçiler{weighBridgeFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var fileMainName = $"10_kotasını_geçen_çiftçiler{WeighBridgeFilterFileText(includeWeighBridge, weighBridgeName)}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "filled_commitment_tonnage_farmers_report.frx", "FilledCommitmentTonnageFarmersReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/filled_commitment_tonnage_farmers_report.frx");
-                    report.RegisterData(reportData, "FilledCommitmentTonnageFarmersReportModelRef");
-                    report.SetParameterValue("WeighBridgeFiltered", includeWeighBridge);
-                    report.SetParameterValue("WeighBridgeName", weighBridgeName);
-                    report.SetParameterValue("TotalFarmerCount", _farmerDataController.GetFarmerCount(weighBridgeOrderInt, includeWeighBridge));
-                    report.Prepare();
-
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<FilledCommitmentTonnageFarmersReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["WeighBridgeFiltered"] = includeWeighBridge,
+                ["WeighBridgeName"] = weighBridgeName,
+                ["TotalFarmerCount"] = _farmerDataController.GetFarmerCount(weighBridgeOrderInt, includeWeighBridge),
+            });
         }
 
         public void AnalyzeHasDamageReportFarmersReport(ReportRequestModel requestModel)
@@ -527,35 +315,13 @@ namespace SPReporter.Helpers
             var includeWeighBridge = requestModel.IncludeWeighBridge;
             var reportData = _farmerDataController.GetReportDataForHasDamageReportFarmersReport(weighBridgeOrderInt, includeWeighBridge);
             var weighBridgeName = reportData.Count == 0 ? string.Empty : reportData.First().WeighBridge;
-            var weighBridgeFileText = includeWeighBridge ? $"_{weighBridgeName?.Replace(" ", ("_")).ToLower()}_kantarı_filtreli" : string.Empty;
-            var fileMainName = $"11_hasar_tespit_raporu_olan_çiftçiler{weighBridgeFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var fileMainName = $"11_hasar_tespit_raporu_olan_çiftçiler{WeighBridgeFilterFileText(includeWeighBridge, weighBridgeName)}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "has_damage_report_farmers_report.frx", "DidNotDeliveredFarmerReportModelRef", () => new()
             {
-                case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/has_damage_report_farmers_report.frx");
-                    report.RegisterData(reportData, "DidNotDeliveredFarmerReportModelRef");
-                    report.SetParameterValue("WeighBridgeFiltered", includeWeighBridge);
-                    report.SetParameterValue("WeighBridgeName", weighBridgeName);
-                    report.Prepare();
-
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
-                    break;
-
-                case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<DidNotDeliveredFarmerReportModel>(reportData, true);
-                        package.Save();
-                    }
-                    break;
-            }
+                ["WeighBridgeFiltered"] = includeWeighBridge,
+                ["WeighBridgeName"] = weighBridgeName,
+            });
         }
 
         public void AnalyzeFactoryCompareReport(ReportRequestModel requestModel)
@@ -564,42 +330,87 @@ namespace SPReporter.Helpers
             var reportData = _farmerDataController.GetReportDataForFactoryCompareReport(requestModel.GroupNoOrderNoMouseNoWeighBridgeOrderIdentityNo, includeIdentityNo);
             var identityNo = reportData.Count == 0 ? string.Empty : reportData.First().IdentityNo;
             var nameSurname = reportData.Count == 0 ? string.Empty : reportData.First().NameSurname;
-            var identityNoFilteredFileText = includeIdentityNo ? $"_{identityNo}_{nameSurname?.Replace(" ", "_").ToLower()}" : string.Empty;
-            var fileMainName = $"12_fabrika_karşılaştırması{identityNoFilteredFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
+            var identityNoFilteredFileText = includeIdentityNo ? $"_{identityNo}_{ToFileNamePart(nameSurname)}" : string.Empty;
+            var fileMainName = $"12_fabrika_karşılaştırması{identityNoFilteredFileText}_{Timestamp()}";
 
-            switch (requestModel.ReportFormat)
+            ExportReport(requestModel.ReportFormat, reportData, fileMainName, "factory_compare_report.frx", "FactoryCompareReportModelRef", () => new()
+            {
+                ["IncludeIdentityNo"] = includeIdentityNo,
+                ["IdentityNo"] = identityNo,
+                ["NameSurname"] = nameSurname,
+            });
+        }
+
+        /// <summary>
+        /// Raporu seçilen formatta (PDF veya Excel) dışa aktarır.
+        /// PDF parametreleri sadece PDF istendiğinde hesaplanır (bazıları veritabanı sorgusu içeriyor).
+        /// </summary>
+        private void ExportReport<T>(ReportFormats format, List<T> reportData, string fileMainName, string reportStyleFileName, string reportDataRefName, Func<Dictionary<string, object?>> pdfParameters)
+        {
+            switch (format)
             {
                 case ReportFormats.PDF:
-                    Directory.CreateDirectory(_pdfReportsPath);
-                    Report report = new Report();
-                    report.Load(Application.StartupPath + "ReportsStyles/factory_compare_report.frx");
-                    report.RegisterData(reportData, "FactoryCompareReportModelRef");
-                    report.SetParameterValue("IncludeIdentityNo", includeIdentityNo);
-                    report.SetParameterValue("IdentityNo", identityNo);
-                    report.SetParameterValue("NameSurname", nameSurname);
-                    report.Prepare();
-
-                    ExportPdf(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
+                    ExportPdfReport(reportData, fileMainName, reportStyleFileName, reportDataRefName, pdfParameters());
                     break;
 
                 case ReportFormats.Excel:
-                    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-                    Directory.CreateDirectory(_excelReportsPath);
-                    var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
-                    using (var package = new ExcelPackage(fileInfo))
-                    {
-                        ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
-                        excelWorksheet.Cells.LoadFromCollection<FactoryCompareReportModel>(reportData, true);
-                        package.Save();
-                    }
+                    ExportExcelReport(reportData, fileMainName);
                     break;
             }
         }
-        private void ExportPdf(Report report, string filePath)
+
+        private void ExportPdfReport<T>(List<T> reportData, string fileMainName, string reportStyleFileName, string reportDataRefName, Dictionary<string, object?> parameters)
         {
-            PDFSimpleExport pdfExport = new PDFSimpleExport();
-            pdfExport.Export(report, filePath);
-            pdfExport.Dispose();
+            Directory.CreateDirectory(_pdfReportsPath);
+            using Report report = new Report();
+            report.Load(Application.StartupPath + "ReportsStyles/" + reportStyleFileName);
+            report.RegisterData(reportData, reportDataRefName);
+            foreach (var parameter in parameters)
+            {
+                report.SetParameterValue(parameter.Key, parameter.Value);
+            }
+            report.Prepare();
+
+            using PDFSimpleExport pdfExport = new PDFSimpleExport();
+            pdfExport.Export(report, $"{_pdfReportsPath}/{fileMainName}.pdf");
+        }
+
+        private void ExportExcelReport<T>(List<T> reportData, string fileMainName)
+        {
+            ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+            Directory.CreateDirectory(_excelReportsPath);
+            var fileInfo = new FileInfo($"{_excelReportsPath}/{fileMainName}.xlsx");
+            using var package = new ExcelPackage(fileInfo);
+            // Excel sayfa adı en fazla 31 karakter olabilir; EPPlus fazlasını kendisi kesiyor.
+            ExcelWorksheet excelWorksheet = package.Workbook.Worksheets.Add(fileMainName);
+            excelWorksheet.Cells.LoadFromCollection(reportData, true);
+            package.Save();
+        }
+
+        private static string Timestamp() => DateTime.Now.ToString("dd_MM_yyyy_HH_mm");
+
+        private static string? ToFileNamePart(string? text) => text?.Replace(" ", "_").ToLower();
+
+        private static string DateRangeFileText(DateTime? startDate, DateTime? endDate) =>
+            $"_başlangıç_{startDate?.ToString("dd_MM_yyyy")}_bitiş_{endDate?.ToString("dd_MM_yyyy")}_tarih";
+
+        private static object? DateParameter(DateTime? date) => date != null ? date?.ToString("dd/MM/yyyy") : DateTime.Now;
+
+        private static string WeighBridgeFilterFileText(bool includeWeighBridge, string? weighBridgeName) =>
+            includeWeighBridge ? $"_{ToFileNamePart(weighBridgeName)}_kantarı_filtreli" : string.Empty;
+
+        private static string DamageReportFileText(bool includeHasDamageReport) =>
+            $"_hasar_tespit_raporlular_{(includeHasDamageReport ? "dahil" : "hariç")}";
+
+        private static string MouseFilterFileText(bool includeDates, bool includeWeighBridge, string? weighBridgeName, DateTime? startDate, DateTime? endDate)
+        {
+            if (!includeDates && !includeWeighBridge)
+            {
+                return string.Empty;
+            }
+            var weighBridgeText = includeWeighBridge ? $"_{ToFileNamePart(weighBridgeName)}_kantarı" : string.Empty;
+            var dateText = includeDates ? DateRangeFileText(startDate, endDate) : string.Empty;
+            return weighBridgeText + dateText + "_filtreli";
         }
 
         private static double? SetToZeroIfNegative(double? value)
