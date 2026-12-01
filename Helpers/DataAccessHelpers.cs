@@ -6,13 +6,9 @@ namespace SPReporter.Helpers
 {
     public class DataAccessHelpers
     {
-        CultureInfo _commaCulture =  new CultureInfo("en")
-        {
-            NumberFormat = 
-            {
-                NumberDecimalSeparator = ","
-            }
-        };
+        // Program Türkiye'de kullanıldığı için sayı ve tarih metinleri her zaman Türkçe kurallarla okunur
+        // (ondalık ayırıcı virgül, tarih gg.aa.yyyy). Böylece sonuç bilgisayarın bölge ayarına bağlı değildir.
+        private static readonly CultureInfo _turkishCulture = new CultureInfo("tr-TR");
 
         public string GetStringFromReader(SQLiteDataReader reader, string ordinalName)
         {
@@ -78,7 +74,18 @@ namespace SPReporter.Helpers
         }
         public DateTime? CheckAndGetNullDateTime(SQLiteDataReader reader, int ordinal)
         {
-            return reader.IsDBNull(ordinal) ? null : DateTime.Parse(reader.GetString(ordinal));
+            if (reader.IsDBNull(ordinal))
+            {
+                return null;
+            }
+            // Veritabanındaki tarihler çoğunlukla "yyyy-MM-dd HH:mm:ss" biçiminde; eski kayıtlarda "gg/aa/yyyy" de var.
+            var text = reader.GetString(ordinal);
+            if (DateTime.TryParse(text, _turkishCulture, DateTimeStyles.None, out var date) ||
+                DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+            {
+                return date;
+            }
+            return null;
         }
         public bool? CheckAndGetNullBool(SQLiteDataReader reader, int ordinal)
         {
@@ -89,37 +96,86 @@ namespace SPReporter.Helpers
             return reader.IsDBNull(ordinal) ? null : (reader.GetInt32(ordinal));
         }
 
+        // Excel hücresi sayı/tarih olarak tutuluyorsa değer doğrudan kullanılır; metin olarak tutuluyorsa Türkçe kurallarla okunur.
+
         public string? GetNullableStringValueFromExcel(IExcelDataReader excelReader, int ordinal)
         {
-            if (excelReader.GetValue(ordinal) == null)
+            return excelReader.GetValue(ordinal) switch
             {
-                return null;
-            }
-            return Convert.ChangeType(excelReader.GetValue(ordinal), excelReader.GetFieldType(ordinal))?.ToString();
+                null => null,
+                string text => text,
+                DateTime date => date.ToString(_turkishCulture),
+                IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+                var other => other.ToString(),
+            };
         }
 
         public int? GetNullableIntValueFromExcel(IExcelDataReader excelReader, int ordinal)
         {
-            if (excelReader.GetValue(ordinal) == null)
+            return excelReader.GetValue(ordinal) switch
             {
-                return null;
-            }
-            return int.TryParse(excelReader.GetValue(ordinal).ToString(), out var excelValueInt) ? excelValueInt : null;
+                null => null,
+                double number when number == Math.Floor(number) && number >= int.MinValue && number <= int.MaxValue => (int)number,
+                int number => number,
+                long number when number >= int.MinValue && number <= int.MaxValue => (int)number,
+                string text => int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : null,
+                _ => null,
+            };
         }
 
         public double? GetNullableDoubleValueFromExcel(IExcelDataReader excelReader, int ordinal)
         {
-            return double.TryParse(GetNullableStringValueFromExcel(excelReader, ordinal),  out double doubleValue) ? doubleValue : null;
+            return excelReader.GetValue(ordinal) switch
+            {
+                null => null,
+                string text => double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, _turkishCulture, out var parsed) ? parsed : null,
+                IConvertible number and not DateTime and not bool => Convert.ToDouble(number, CultureInfo.InvariantCulture),
+                _ => null,
+            };
         }
 
+        /// <summary>
+        /// Fire ve digestion oranları gibi virgüllü yazılan alanlar için: metin hücrede binlik ayırıcı kabul edilmez.
+        /// </summary>
         public double? GetNullableDoubleWithCommaValueFromExcel(IExcelDataReader excelReader, int ordinal)
         {
-            return DoubleTryParseWithComma(GetNullableStringValueFromExcel(excelReader, ordinal));
+            return excelReader.GetValue(ordinal) switch
+            {
+                null => null,
+                string text => DoubleTryParseWithComma(text),
+                IConvertible number and not DateTime and not bool => Convert.ToDouble(number, CultureInfo.InvariantCulture),
+                _ => null,
+            };
         }
 
+        public DateTime? GetNullableDateTimeValueFromExcel(IExcelDataReader excelReader, int ordinal)
+        {
+            DateTime? date = excelReader.GetValue(ordinal) switch
+            {
+                null => null,
+                DateTime value => value,
+                double oaDate => DateTime.FromOADate(oaDate),
+                string text => DateTime.TryParse(text, _turkishCulture, DateTimeStyles.None, out var parsed) ? parsed : null,
+                _ => null,
+            };
+            // Saniyenin altını at: veritabanında önceden olduğu gibi saniye hassasiyetinde tutulur.
+            return date == null ? null : new DateTime(date.Value.Ticks - date.Value.Ticks % TimeSpan.TicksPerSecond, date.Value.Kind);
+        }
+
+        /// <summary>
+        /// Ondalık ayırıcı olarak virgül bekler (örn. "16,5"). Binlik ayırıcı kabul edilmez; "3.577" geçersiz sayılır.
+        /// </summary>
         public double? DoubleTryParseWithComma(string? value)
         {
-            return double.TryParse(value, NumberStyles.AllowDecimalPoint, _commaCulture, out double doubleValue) ? doubleValue : null;
+            return double.TryParse(value?.Trim(), NumberStyles.AllowDecimalPoint, _turkishCulture, out double doubleValue) ? doubleValue : null;
+        }
+
+        /// <summary>
+        /// Ekranda gösterilecek sayıyı Türkçe biçimde (virgüllü) yazar; DoubleTryParseWithComma ile geri okunabilir.
+        /// </summary>
+        public string FormatWithComma(double? value)
+        {
+            return value?.ToString(_turkishCulture) ?? string.Empty;
         }
     }
 }

@@ -13,15 +13,34 @@ namespace SPReporter
         DigestionPriceModel _digestionPriceModel = new DigestionPriceModel();
         DataAccessHelpers _dataAccessHelpers = new DataAccessHelpers();
         ReportDataAnalyzer _reportDataAnalyzer = new ReportDataAnalyzer();
+        // Arka planda bir işlem (Excel yükleme, rapor üretme) sürerken true olur; aynı anda ikinci bir işlem başlatılmasını engeller.
+        private bool _isBusy;
+
         public Home()
         {
             InitializeComponent();
+            FormClosing += Home_FormClosing;
             PrepareHomeForm();
         }
 
-        private void UpdateExcelFileButton_Click(object sender, EventArgs e)
+        private void Home_FormClosing(object? sender, FormClosingEventArgs e)
         {
-            OpenFileDialog openFileDialog = new OpenFileDialog
+            if (_isBusy)
+            {
+                // İşlem yarıda kesilirse dosya yarım yazılabilir; bitmesini bekletiyoruz.
+                MessageBox.Show(this, "Devam eden bir işlem var. Lütfen işlem bitene kadar bekleyiniz.", "İşlem Devam Ediyor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                e.Cancel = true;
+            }
+        }
+
+        private async void UpdateExcelFileButton_Click(object sender, EventArgs e)
+        {
+            if (_isBusy)
+            {
+                return;
+            }
+
+            using OpenFileDialog openFileDialog = new OpenFileDialog
             {
                 Filter = "Excel Files |*.xlsx;*.xls;.*.xlsm",
                 Title = "Rapor Dosyasını Seçiniz"
@@ -29,27 +48,28 @@ namespace SPReporter
 
             if (openFileDialog.ShowDialog() == DialogResult.OK)
             {
-                try
-                {
-                    ChangeInformationLabelAndButtons("Excel dosyası güncelleniyor.\nLütfen bekleyiniz...", false);
-                    var filePath = openFileDialog.FileName;
-                    var fileName = openFileDialog.SafeFileName;
-                    var reportDataReader = new ReportDataReader(filePath);
-                    var reportData = reportDataReader.ReadFile();
-                    var reportDataUpdater = new ReportDataUpdater(reportData);
-                    reportDataUpdater.UpdateReportData();
-                    EndOfProcessInformation("Excel dosyası güncellendi.");
-                }
-                catch (Exception ex)
-                {
-                    HandleError(ex, "Excel Dosyası Güncellenemedi", "Excel (tesellüm) dosyası güncellenirken beklenmeyen bir hata oluştu. Mevcut veriler değiştirilmedi.");
-                }
+                var filePath = openFileDialog.FileName;
+                await RunBusyAsync(
+                    "Excel dosyası güncelleniyor.\nLütfen bekleyiniz...",
+                    () =>
+                    {
+                        var reportData = new ReportDataReader(filePath).ReadFile();
+                        new ReportDataUpdater(reportData).UpdateReportData();
+                    },
+                    "Excel dosyası güncellendi.",
+                    "Excel Dosyası Güncellenemedi",
+                    "Excel (tesellüm) dosyası güncellenirken beklenmeyen bir hata oluştu. Mevcut veriler değiştirilmedi.");
             }
         }
 
-        private void UpdateFarmerListButton_Click(object sender, EventArgs e)
+        private async void UpdateFarmerListButton_Click(object sender, EventArgs e)
         {
-            OpenFileDialog openFileDialog = new OpenFileDialog
+            if (_isBusy)
+            {
+                return;
+            }
+
+            using OpenFileDialog openFileDialog = new OpenFileDialog
             {
                 Filter = "Excel Files |*.xlsx;*.xls;.*.xlsm",
                 Title = "Üretici Dosyasını Seçiniz"
@@ -57,30 +77,31 @@ namespace SPReporter
 
             if (openFileDialog.ShowDialog() == DialogResult.OK)
             {
-                try
-                {
-                    ChangeInformationLabelAndButtons("Üretici listesi güncelleniyor.\nLütfen bekleyiniz...", false);
-                    var filePath = openFileDialog.FileName;
-                    var fileName = openFileDialog.SafeFileName;
-                    var farmerDataReader = new FarmerDataReader(filePath);
-                    var farmerData = farmerDataReader.ReadFile();
-                    var farmerDataUpdater = new FarmerDataUpdater(farmerData);
-                    farmerDataUpdater.UpdateFarmerList();
-                    EndOfProcessInformation("Üretici Listesi güncellendi.");
-                }
-                catch (Exception ex)
-                {
-                    HandleError(ex, "Üretici Listesi Güncellenemedi", "Üretici listesi güncellenirken beklenmeyen bir hata oluştu. Mevcut üretici listesi değiştirilmedi.");
-                }
+                var filePath = openFileDialog.FileName;
+                await RunBusyAsync(
+                    "Üretici listesi güncelleniyor.\nLütfen bekleyiniz...",
+                    () =>
+                    {
+                        var farmerData = new FarmerDataReader(filePath).ReadFile();
+                        new FarmerDataUpdater(farmerData).UpdateFarmerList();
+                    },
+                    "Üretici Listesi güncellendi.",
+                    "Üretici Listesi Güncellenemedi",
+                    "Üretici listesi güncellenirken beklenmeyen bir hata oluştu. Mevcut üretici listesi değiştirilmedi.");
             }
         }
 
-        private void UpdateDigestionPriceButton_Click(object sender, EventArgs e)
+        private async void UpdateDigestionPriceButton_Click(object sender, EventArgs e)
         {
+            if (_isBusy)
+            {
+                return;
+            }
+
             if (DigestionPriceTextBox.Enabled && DigestionRateTextBox.Enabled)
             {
-                var digestionRate = _dataAccessHelpers.DoubleTryParseWithComma(DigestionRateTextBox.Text.Trim());
-                var digestionPrice = _dataAccessHelpers.DoubleTryParseWithComma(DigestionPriceTextBox.Text.Trim());
+                var digestionRate = _dataAccessHelpers.DoubleTryParseWithComma(DigestionRateTextBox.Text);
+                var digestionPrice = _dataAccessHelpers.DoubleTryParseWithComma(DigestionPriceTextBox.Text);
 
                 // Geçersiz değer kaydedilirse sonraki Excel yüklemesinde tüm fiyatlar boş hesaplanır; bu yüzden kaydetmeden önce kontrol ediyoruz.
                 // Kutular açık kalır, kullanıcı düzeltip tekrar deneyebilir.
@@ -97,25 +118,22 @@ namespace SPReporter
                     return;
                 }
 
-                try
-                {
-                    ChangeInformationLabelAndButtons("Digestion fiyatı güncelleniyor.\n Lütfen bekleyiniz...", false);
-                    _digestionPriceModel.DigestionRate = digestionRate;
-                    _digestionPriceModel.DigestionPrice = digestionPrice;
-                    if (_digestionController.UpdateDigestionPrice(_digestionPriceModel))
+                _digestionPriceModel.DigestionRate = digestionRate;
+                _digestionPriceModel.DigestionPrice = digestionPrice;
+                var digestionPriceModel = _digestionPriceModel;
+                await RunBusyAsync(
+                    "Digestion fiyatı güncelleniyor.\n Lütfen bekleyiniz...",
+                    () =>
                     {
-                        EndOfProcessInformation("Digestion Fiyatı güncellendi.");
-                    }
-                    else
-                    {
-                        // Önceden bu durumda butonlar kapalı kalıyordu ve program yeniden açılmadan bir şey yapılamıyordu.
-                        throw new ReportGenerationException("Digestion fiyatı kaydedilemedi: veritabanında güncellenecek digestion kaydı bulunamadı.");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    HandleError(ex, "Digestion Fiyatı Güncellenemedi", "Digestion fiyatı güncellenirken beklenmeyen bir hata oluştu.");
-                }
+                        if (!new DigestionController().UpdateDigestionPrice(digestionPriceModel))
+                        {
+                            // Önceden bu durumda butonlar kapalı kalıyordu ve program yeniden açılmadan bir şey yapılamıyordu.
+                            throw new ReportGenerationException("Digestion fiyatı kaydedilemedi: veritabanında güncellenecek digestion kaydı bulunamadı.");
+                        }
+                    },
+                    "Digestion Fiyatı güncellendi.",
+                    "Digestion Fiyatı Güncellenemedi",
+                    "Digestion fiyatı güncellenirken beklenmeyen bir hata oluştu.");
             }
             else
             {
@@ -129,10 +147,34 @@ namespace SPReporter
             }
         }
 
-        public void EndOfProcessInformation(string message, int sleepTimeInMilliseconds = 1000)
+        /// <summary>
+        /// Uzun süren bir işi arka planda çalıştırır; bu sırada ekran donmaz ama butonlar ve giriş alanları kapalı kalır.
+        /// İş bitince başarı mesajını gösterir, hata olursa HandleError ile kullanıcıya bildirir.
+        /// </summary>
+        private async Task RunBusyAsync(string busyMessage, Action work, string successMessage, string errorTitle, string unexpectedErrorMessage)
+        {
+            _isBusy = true;
+            try
+            {
+                ChangeInformationLabelAndButtons(busyMessage, false);
+                ChangeEnableAllReportRequestFields(false);
+                await Task.Run(work);
+                await EndOfProcessInformationAsync(successMessage);
+            }
+            catch (Exception ex)
+            {
+                HandleError(ex, errorTitle, unexpectedErrorMessage);
+            }
+            finally
+            {
+                _isBusy = false;
+            }
+        }
+
+        public async Task EndOfProcessInformationAsync(string message, int waitTimeInMilliseconds = 1000)
         {
             ChangeInformationLabelAndButtons(message, false);
-            Thread.Sleep(sleepTimeInMilliseconds);
+            await Task.Delay(waitTimeInMilliseconds);
             ChangeInformationLabelAndButtons(_mainLabelText, true);
             PrepareHomeForm();
         }
@@ -182,8 +224,8 @@ namespace SPReporter
         private void SetDigestionTexts()
         {
             _digestionPriceModel = _digestionController.GetDigestionPrice();
-            DigestionRateTextBox.Text = _digestionPriceModel.DigestionRate.ToString();
-            DigestionPriceTextBox.Text = _digestionPriceModel.DigestionPrice.ToString();
+            DigestionRateTextBox.Text = _dataAccessHelpers.FormatWithComma(_digestionPriceModel.DigestionRate);
+            DigestionPriceTextBox.Text = _dataAccessHelpers.FormatWithComma(_digestionPriceModel.DigestionPrice);
             digestionLastUpdateLabel.Text = GenerateLastUpdateText(_digestionPriceModel.LastUpdate?.ToString(_customDateTimeFormatOnScreen));
         }
 
@@ -314,16 +356,40 @@ namespace SPReporter
             }
         }
 
-        private void GenerateReportButton_Click(object sender, EventArgs e)
+        private async void GenerateReportButton_Click(object sender, EventArgs e)
         {
-            try
+            if (_isBusy)
             {
-                GenerateSelectedReport();
+                return;
             }
-            catch (Exception ex)
+
+            var selectedReportType = _reportTypes[ReportOptionsComboBox.SelectedIndex].ReportValue;
+            var inputText = ReportRequestInputTextBox.Text;
+
+            var validationError = ValidateReportInput(selectedReportType, inputText);
+            if (validationError != null)
             {
-                HandleError(ex, "Rapor Oluşturulamadı", "Rapor oluşturulurken beklenmeyen bir hata oluştu.");
+                _isBusy = true;
+                try
+                {
+                    await EndOfProcessInformationAsync(validationError);
+                }
+                finally
+                {
+                    _isBusy = false;
+                }
+                return;
             }
+
+            // Ekrandaki değerler arka plana geçmeden önce okunur; rapor üretimi arka planda çalışır.
+            var reportRequestModel = BuildReportRequest(selectedReportType, inputText);
+            var generateReport = GetReportGenerator(selectedReportType);
+            await RunBusyAsync(
+                "Rapor hazırlanıyor.\nLütfen bekleyiniz...",
+                () => generateReport(reportRequestModel),
+                "Rapor hazırlandı.",
+                "Rapor Oluşturulamadı",
+                "Rapor oluşturulurken beklenmeyen bir hata oluştu.");
         }
 
         /// <summary>
@@ -366,24 +432,6 @@ namespace SPReporter
             {
                 return null;
             }
-        }
-
-        private void GenerateSelectedReport()
-        {
-            var selectedReportType = _reportTypes[ReportOptionsComboBox.SelectedIndex].ReportValue;
-            var inputText = ReportRequestInputTextBox.Text;
-
-            var validationError = ValidateReportInput(selectedReportType, inputText);
-            if (validationError != null)
-            {
-                EndOfProcessInformation(validationError);
-                return;
-            }
-
-            var reportRequestModel = BuildReportRequest(selectedReportType, inputText);
-            ChangeInformationLabelAndButtons("Rapor hazırlanıyor.\nLütfen bekleyiniz...", false);
-            GetReportGenerator(selectedReportType)(reportRequestModel);
-            EndOfProcessInformation("Rapor hazırlandı.");
         }
 
         private static string? ValidateReportInput(ReportTypes reportType, string inputText)

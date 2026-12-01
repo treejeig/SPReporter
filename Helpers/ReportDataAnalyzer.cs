@@ -389,7 +389,7 @@ namespace SPReporter.Helpers
 
         private static string Timestamp() => DateTime.Now.ToString("dd_MM_yyyy_HH_mm");
 
-        private static string? ToFileNamePart(string? text) => text?.Replace(" ", "_").ToLower();
+        private static string? ToFileNamePart(string? text) => text?.Replace(" ", "_").ToLower(new System.Globalization.CultureInfo("tr-TR"));
 
         private static string DateRangeFileText(DateTime? startDate, DateTime? endDate) =>
             $"_başlangıç_{startDate?.ToString("dd_MM_yyyy")}_bitiş_{endDate?.ToString("dd_MM_yyyy")}_tarih";

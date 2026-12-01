@@ -43,7 +43,7 @@ namespace SPReporter.ExcelDataReader
                             CommitmentTonnage = _dataAccessHelper.GetNullableDoubleValueFromExcel(excelReader, 9),
                             Gender = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 10),
                             FatherName = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 11),
-                            BirthDate = DateTime.TryParse(_dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 12), out DateTime birthDate) ? birthDate : null,
+                            BirthDate = _dataAccessHelper.GetNullableDateTimeValueFromExcel(excelReader, 12),
                             BirthPlace = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 13),
                             IBAN = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 14),
                             Bank = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 15),
