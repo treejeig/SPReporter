@@ -51,8 +51,7 @@ namespace SPReporter
                 }
                 catch (Exception ex)
                 {
-                    File.WriteAllText("000_GenerateReportError.txt", ex.Message);
-                    EndOfProcessInformation("Bir hata oluştu.\nLütfen bekleyiniz...", 3000);
+                    HandleError(ex, "Excel Dosyası Güncellenemedi", "Excel (tesellüm) dosyası güncellenirken beklenmeyen bir hata oluştu. Mevcut veriler değiştirilmedi.");
                 }
             }
         }
@@ -80,10 +79,8 @@ namespace SPReporter
                 }
                 catch (Exception ex)
                 {
-                    File.WriteAllText("000_UpdateFarmerListError.txt", ex.Message);
-                    EndOfProcessInformation("Bir hata oluştu.\nLütfen bekleyiniz...", 3000);
+                    HandleError(ex, "Üretici Listesi Güncellenemedi", "Üretici listesi güncellenirken beklenmeyen bir hata oluştu. Mevcut üretici listesi değiştirilmedi.");
                 }
-
             }
         }
 
@@ -91,13 +88,42 @@ namespace SPReporter
         {
             if (DigestionPriceTextBox.Enabled && DigestionRateTextBox.Enabled)
             {
-                ChangeInformationLabelAndButtons("Digestion fiyatı güncelleniyor.\n Lütfen bekleyiniz...", false);
-                _digestionPriceModel.DigestionRate = _dataAccessHelpers.DoubleTryParseWithComma(DigestionRateTextBox.Text);
-                _digestionPriceModel.DigestionPrice = _dataAccessHelpers.DoubleTryParseWithComma(DigestionPriceTextBox.Text);
-                if (_digestionController.UpdateDigestionPrice(_digestionPriceModel))
+                var digestionRate = _dataAccessHelpers.DoubleTryParseWithComma(DigestionRateTextBox.Text.Trim());
+                var digestionPrice = _dataAccessHelpers.DoubleTryParseWithComma(DigestionPriceTextBox.Text.Trim());
+
+                // Geçersiz değer kaydedilirse sonraki Excel yüklemesinde tüm fiyatlar boş hesaplanır; bu yüzden kaydetmeden önce kontrol ediyoruz.
+                // Kutular açık kalır, kullanıcı düzeltip tekrar deneyebilir.
+                if (digestionRate == null || digestionRate <= 0)
                 {
-                    EndOfProcessInformation("Digestion Fiyatı güncellendi.");
-                    PrepareHomeForm();
+                    MessageBox.Show(this, "Digestion oranı geçerli bir sayı olmalı ve 0'dan büyük olmalı.\nOndalık ayırıcı olarak virgül kullanınız (örn. 16,5).", "Geçersiz Değer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    DigestionRateTextBox.Focus();
+                    return;
+                }
+                if (digestionPrice == null || digestionPrice <= 0)
+                {
+                    MessageBox.Show(this, "Digestion fiyatı geçerli bir sayı olmalı ve 0'dan büyük olmalı.\nOndalık ayırıcı olarak virgül kullanınız, binlik ayırıcı kullanmayınız (örn. 2262,5).", "Geçersiz Değer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    DigestionPriceTextBox.Focus();
+                    return;
+                }
+
+                try
+                {
+                    ChangeInformationLabelAndButtons("Digestion fiyatı güncelleniyor.\n Lütfen bekleyiniz...", false);
+                    _digestionPriceModel.DigestionRate = digestionRate;
+                    _digestionPriceModel.DigestionPrice = digestionPrice;
+                    if (_digestionController.UpdateDigestionPrice(_digestionPriceModel))
+                    {
+                        EndOfProcessInformation("Digestion Fiyatı güncellendi.");
+                    }
+                    else
+                    {
+                        // Önceden bu durumda butonlar kapalı kalıyordu ve program yeniden açılmadan bir şey yapılamıyordu.
+                        throw new ReportGenerationException("Digestion fiyatı kaydedilemedi: veritabanında güncellenecek digestion kaydı bulunamadı.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    HandleError(ex, "Digestion Fiyatı Güncellenemedi", "Digestion fiyatı güncellenirken beklenmeyen bir hata oluştu.");
                 }
             }
             else
@@ -298,6 +324,60 @@ namespace SPReporter
         }
 
         private void GenerateReportButton_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                GenerateSelectedReport();
+            }
+            catch (Exception ex)
+            {
+                HandleError(ex, "Rapor Oluşturulamadı", "Rapor oluşturulurken beklenmeyen bir hata oluştu.");
+            }
+        }
+
+        /// <summary>
+        /// Hatayı kullanıcıya anlaşılır şekilde gösterir, ayrıntısını Masaüstü\SPRaporları\Hatalar klasörüne yazar
+        /// ve ekranı tekrar kullanılabilir hale getirir.
+        /// </summary>
+        private void HandleError(Exception ex, string title, string unexpectedErrorMessage)
+        {
+            string shortText;
+            string fullText;
+            if (ex is ReportGenerationException reportException)
+            {
+                shortText = reportException.ToShortText(10);
+                fullText = reportException.ToFullText();
+            }
+            else
+            {
+                shortText = $"{unexpectedErrorMessage}{Environment.NewLine}{ex.Message}";
+                fullText = $"{unexpectedErrorMessage}{Environment.NewLine}{ex}";
+            }
+
+            var logPath = WriteErrorLog(fullText);
+            var logText = logPath != null ? $"{Environment.NewLine}{Environment.NewLine}Ayrıntılar şu dosyaya kaydedildi:{Environment.NewLine}{logPath}" : string.Empty;
+            MessageBox.Show(this, shortText + logText, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ChangeInformationLabelAndButtons(_mainLabelText, true);
+            PrepareHomeForm();
+        }
+
+        private static string? WriteErrorLog(string text)
+        {
+            try
+            {
+                var logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "SPRaporları", "Hatalar");
+                Directory.CreateDirectory(logDirectory);
+                var logPath = Path.Combine(logDirectory, $"hata_{DateTime.Now:dd_MM_yyyy_HH_mm_ss}.txt");
+                File.WriteAllText(logPath, text);
+                return logPath;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void GenerateSelectedReport()
         {
             ReportTypeModel selectedReportType = _reportTypes[ReportOptionsComboBox.SelectedIndex];
             ReportRequestModel reportRequestModel = new ReportRequestModel();

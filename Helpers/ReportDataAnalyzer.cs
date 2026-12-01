@@ -256,51 +256,101 @@ namespace SPReporter.Helpers
             var filteredFileText = includeDates ? dateSpecificFileText + "_filtreli" : string.Empty;
             var fileMainName = $"06_fabrika_köy{filteredFileText}_{DateTime.Now.ToString("dd_MM_yyyy_HH_mm")}";
             var reportList = new List<FactoryVillageReportReportModel>();
+
+            // Eşleşmeyen kayıtları ilk hatada durmak yerine topluyoruz; böylece kullanıcı tüm sorunları tek seferde görür.
+            var mismatchErrors = new List<string>();
+
+            // Kantar sıralama tablosunda (weigh_bridge_orders) olmayan kantarlar, rapor sorgusundaki inner join yüzünden
+            // rapordan sessizce düşüyordu. Bunları da hata olarak bildiriyoruz.
+            foreach (var missingWeighBridge in _reportDataController.GetWeighBridgesMissingInWeighBridgeOrders())
+            {
+                mismatchErrors.Add($"Tesellüm dosyasındaki '{missingWeighBridge}' kantarı, kantar sıralama tablosunda (weigh_bridge_orders) yok. Bu kantarın kayıtları rapora giremiyor.");
+            }
+
+            if (reportData.Count == 0 && mismatchErrors.Count == 0)
+            {
+                throw new ReportGenerationException(includeDates
+                    ? $"{startDate:dd.MM.yyyy} - {endDate:dd.MM.yyyy} tarihleri arasında tesellüm kaydı bulunamadı."
+                    : "Raporlanacak tesellüm kaydı bulunamadı. Lütfen önce Excel (tesellüm) dosyasını yükleyiniz.");
+            }
+
             foreach (var area in reportData.GroupBy(x => x.Area))
             {
                 var areaName = area.Key;
-                if (!reportList.Any(y => y.Area == areaName))
+                var areaCommitmentTonnage = areaCommitmentTonnageData.FirstOrDefault(x => StringsAreSame(x.Area, areaName));
+                if (areaCommitmentTonnage == null)
                 {
-                    var areaCommitmentTonnage = areaCommitmentTonnageData.Where(x => StringsAreSame(x.Area, areaName)).First();
-                    reportList.Add(new FactoryVillageReportReportModel
-                    {
-                        Area = areaName,
-                        CommitmentTonnageTotalArea = areaCommitmentTonnage.CommitmentTonnageTotal,
-                        WeighBridges = new List<FactoryVillageReportWeighBridgeModel>(),
-                    });
+                    mismatchErrors.Add($"Bölge '{areaName}': Tesellüm dosyasında var ama üretici listesinde bu isimde bir bölge yok.");
+                    continue;
                 }
+
+                var areaItem = new FactoryVillageReportReportModel
+                {
+                    Area = areaName,
+                    CommitmentTonnageTotalArea = areaCommitmentTonnage.CommitmentTonnageTotal,
+                    WeighBridges = new List<FactoryVillageReportWeighBridgeModel>(),
+                };
+                reportList.Add(areaItem);
+
                 foreach (var weighBridge in area.GroupBy(z => z.WeighBridge))
                 {
                     var weighBridgeName = weighBridge.Key;
-                    var areaItem = reportList.Find(i => i.Area == areaName);
-                    if (areaItem != null && !areaItem.WeighBridges.Any(j => j.WeighBridge == weighBridgeName))
+                    var weighBridgeCommitmentTonnage = weighBridgeCommitmentTonnageData.FirstOrDefault(x => StringsAreSame(x.Area, areaName) && StringsAreSame(x.WeighBridge, weighBridgeName));
+                    if (weighBridgeCommitmentTonnage == null)
                     {
-                        var weighBridgeCommitmentTonnage = weighBridgeCommitmentTonnageData.Where(x => StringsAreSame(x.Area, areaName) && StringsAreSame(x.WeighBridge, weighBridgeName)).First();
-                        areaItem.WeighBridges.Add(new FactoryVillageReportWeighBridgeModel
-                        {
-                            WeighBridge = weighBridgeName,
-                            CommitmentTonnageTotalWeighBridge = weighBridgeCommitmentTonnage.CommitmentTonnageTotal,
-                            Villages = new List<FactoryVillageReportVillageModel>(),
-                        });
+                        var otherAreas = weighBridgeCommitmentTonnageData.Where(x => StringsAreSame(x.WeighBridge, weighBridgeName)).Select(x => x.Area).Distinct().ToList();
+                        var hint = otherAreas.Count > 0
+                            ? $" (Üretici listesinde bu kantar '{string.Join("', '", otherAreas)}' bölgesinde görünüyor.)"
+                            : string.Empty;
+                        mismatchErrors.Add($"Bölge '{areaName}' / Kantar '{weighBridgeName}': Üretici listesinde bu bölgeye ait böyle bir kantar yok.{hint}");
+                        continue;
                     }
+
+                    var weighBridgeItem = new FactoryVillageReportWeighBridgeModel
+                    {
+                        WeighBridge = weighBridgeName,
+                        CommitmentTonnageTotalWeighBridge = weighBridgeCommitmentTonnage.CommitmentTonnageTotal,
+                        Villages = new List<FactoryVillageReportVillageModel>(),
+                    };
+                    areaItem.WeighBridges.Add(weighBridgeItem);
+
                     foreach (var village in weighBridge)
                     {
-                        var weighBridgeItem = areaItem.WeighBridges.Find(k => k.WeighBridge == weighBridgeName);
-                        if(weighBridgeItem != null && !weighBridgeItem.Villages.Any(a => a.Village == village.Village))
+                        if (weighBridgeItem.Villages.Any(a => a.Village == village.Village))
                         {
-                            var villageCommitmentTonnage = villageCommitmentTonnageData.Where(x => StringsAreSame(x.Area, areaName) && StringsAreSame(x.WeighBridge, weighBridgeName) && StringsAreSame(x.Village, village.Village)).First();
-                            weighBridgeItem.Villages.Add(new FactoryVillageReportVillageModel
-                            {
-                                Village = village.Village,
-                                CommitmentTonnageTotalVillage = villageCommitmentTonnage.CommitmentTonnageTotal,
-                                WithoutTareTotal = village.WithoutTareTotal,
-                                WithoutWastageTotal = village.WithoutWastageTotal,
-                                WastagePercentage = village.WastagePercentage,
-                                DigestionPercentageAverage = village.DigestionPercentageAverage,
-                            });
+                            continue;
                         }
+
+                        var villageCommitmentTonnage = villageCommitmentTonnageData.FirstOrDefault(x => StringsAreSame(x.Area, areaName) && StringsAreSame(x.WeighBridge, weighBridgeName) && StringsAreSame(x.Village, village.Village));
+                        if (villageCommitmentTonnage == null)
+                        {
+                            var otherWeighBridges = villageCommitmentTonnageData.Where(x => StringsAreSame(x.Village, village.Village)).Select(x => $"{x.Area} / {x.WeighBridge}").Distinct().ToList();
+                            var hint = otherWeighBridges.Count > 0
+                                ? $" (Üretici listesinde bu köy '{string.Join("', '", otherWeighBridges)}' altında görünüyor.)"
+                                : string.Empty;
+                            mismatchErrors.Add($"Bölge '{areaName}' / Kantar '{weighBridgeName}' / Köy '{village.Village}': Üretici listesinde bu kantara ait böyle bir köy yok.{hint}");
+                            continue;
+                        }
+
+                        weighBridgeItem.Villages.Add(new FactoryVillageReportVillageModel
+                        {
+                            Village = village.Village,
+                            CommitmentTonnageTotalVillage = villageCommitmentTonnage.CommitmentTonnageTotal,
+                            WithoutTareTotal = village.WithoutTareTotal,
+                            WithoutWastageTotal = village.WithoutWastageTotal,
+                            WastagePercentage = village.WastagePercentage,
+                            DigestionPercentageAverage = village.DigestionPercentageAverage,
+                        });
                     }
                 }
+            }
+
+            if (mismatchErrors.Count > 0)
+            {
+                throw new ReportGenerationException(
+                    "Fabrika - Köy raporu oluşturulamadı. Tesellüm (Excel) dosyası ile üretici listesi arasında eşleşmeyen kayıtlar var:",
+                    mismatchErrors,
+                    "Çözüm: İsimleri iki dosyada aynı yazın ya da farmer_data_report_data_mappings tablosuna eşleştirme ekleyip üretici listesini tekrar yükleyin.");
             }
 
             Directory.CreateDirectory(_pdfReportsPath);

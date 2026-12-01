@@ -17,22 +17,16 @@ namespace SPReporter.ExcelDataReader
 
         public List<FarmerDataExcelModel> ReadFile()
         {
-            FileStream stream = File.Open(_filePath, FileMode.Open, FileAccess.Read);
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            IExcelDataReader excelReader;
             var FarmerDataListExcel = new List<FarmerDataExcelModel>();
-            if (Path.GetExtension(_filePath).Equals(".XLS", StringComparison.CurrentCultureIgnoreCase))
-            {
-                excelReader = ExcelReaderFactory.CreateBinaryReader(stream);
-            }
-            else
-            {
-                excelReader = ExcelReaderFactory.CreateOpenXmlReader(stream);
-            }
+            using FileStream stream = File.Open(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using IExcelDataReader excelReader = Path.GetExtension(_filePath).Equals(".XLS", StringComparison.CurrentCultureIgnoreCase)
+                ? ExcelReaderFactory.CreateBinaryReader(stream)
+                : ExcelReaderFactory.CreateOpenXmlReader(stream);
 
+            int counter = 0;
             try
             {
-                int counter = 0;
                 while (excelReader.Read())
                 {
                     counter++;
@@ -50,7 +44,8 @@ namespace SPReporter.ExcelDataReader
                             OrderNo = _dataAccessHelper.GetNullableIntValueFromExcel(excelReader, 6),
                             IdentityNo = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 7),
                             NameSurname = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 8),
-                            CommitmentTonnage = excelReader.GetDouble(9),
+                            // Boş ya da metin içeren hücre artık tüm içe aktarmayı bozmuyor, null olarak kaydediliyor.
+                            CommitmentTonnage = _dataAccessHelper.GetNullableDoubleValueFromExcel(excelReader, 9),
                             Gender = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 10),
                             FatherName = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 11),
                             BirthDate = DateTime.TryParse(_dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 12), out DateTime birthDate) ? birthDate : null,
@@ -64,15 +59,21 @@ namespace SPReporter.ExcelDataReader
                             HasDamageReport = _dataAccessHelper.GetNullableIntValueFromExcel(excelReader, 20) == 1,
                         };
 
+                        // Excel'in sonundaki biçimlendirilmiş ama boş satırları atla.
+                        if (newRow.GroupNo == null && newRow.OrderNo == null && string.IsNullOrWhiteSpace(newRow.NameSurname))
+                        {
+                            continue;
+                        }
+
                         FarmerDataListExcel.Add(newRow);
                     }
                 }
-                excelReader.Close();
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
-                excelReader.Close();
-                throw new Exception($"There was an error while reading {_filePath} excel file.\n{ex.Message}");
+                throw new ReportGenerationException(
+                    $"Üretici dosyası okunamadı ({Path.GetFileName(_filePath)}). Hata {counter}. satırda oluştu. Mevcut üretici listesi değiştirilmedi.",
+                    new[] { ex.Message });
             }
             return FarmerDataListExcel;
         }

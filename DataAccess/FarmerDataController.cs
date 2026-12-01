@@ -17,36 +17,42 @@ namespace SPReporter.DataAccess
         DataAccessHelpers _dataAccessHelper = new DataAccessHelpers();
         SQLiteConnection _sqliteConnection = new SQLiteConnection(@"data source =|DataDirectory|\SPReporterSQlite.db");
 
-        public bool BulkInsert(List<FarmerDataExcelModel> farmerData, int tryCount)
+        /// <summary>
+        /// Üretici tablosundaki tüm kayıtları tek bir transaction içinde yenileriyle değiştirir.
+        /// Herhangi bir satırda hata olursa hiçbir değişiklik kaydedilmez, eski veriler olduğu gibi kalır.
+        /// </summary>
+        public void ReplaceAll(List<FarmerDataExcelModel> farmerData)
         {
-            List<FarmerDataExcelModel> errorList = new List<FarmerDataExcelModel>();
             List<FarmerDataReportDataMappingModel> farmerDataReportDataMappings = GetFarmerDataReportDataMappings();
-            if (tryCount < 3)
+            CheckConnectionState();
+            using (var transaction = _sqliteConnection.BeginTransaction())
             {
-                CheckConnectionState();
-                foreach (var farmer in farmerData)
+                try
                 {
-                    farmer.WeighBridge = MapFarmerDataReportData(farmerDataReportDataMappings, farmer.WeighBridge, MappingTypes.WeighBridge);
-                    farmer.Village = MapFarmerDataReportData(farmerDataReportDataMappings, farmer.Village, MappingTypes.Village);
-                    SQLiteCommand sqliteComment = GenerateSQLiteCommand(farmer);
-                    int result = sqliteComment.ExecuteNonQuery();
-                    if (result == 1)
+                    using (var deleteCommand = new SQLiteCommand("delete from farmers", _sqliteConnection, transaction))
                     {
-                        continue;
+                        deleteCommand.ExecuteNonQuery();
                     }
-                    else
+
+                    foreach (var farmer in farmerData)
                     {
-                        errorList.Add(farmer);
+                        farmer.WeighBridge = MapFarmerDataReportData(farmerDataReportDataMappings, farmer.WeighBridge, MappingTypes.WeighBridge);
+                        farmer.Village = MapFarmerDataReportData(farmerDataReportDataMappings, farmer.Village, MappingTypes.Village);
+                        using (SQLiteCommand insertCommand = GenerateSQLiteCommand(farmer))
+                        {
+                            insertCommand.Transaction = transaction;
+                            insertCommand.ExecuteNonQuery();
+                        }
                     }
+
+                    transaction.Commit();
                 }
-                if (errorList.Count > 0)
+                catch
                 {
-                    BulkInsert(errorList, ++tryCount);
+                    transaction.Rollback();
+                    throw;
                 }
             }
-
-            return errorList.Count == 0;
-            
         }
 
         public long GetFarmerCount(int? weighBridgeOrder = 0, bool includeWeighBridge = false)
@@ -76,33 +82,6 @@ namespace SPReporter.DataAccess
             return count;
         }
 
-        public bool UpdateIsLatestFlag()
-        {
-            string query = "update farmers set is_latest = 0";
-
-            CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
-            int result = cmd.ExecuteNonQuery();
-            if (result == 0)
-            {
-                return false;
-            }
-            return true;
-        }
-
-        public bool DeleteWithCondition(string whereClause)
-        {
-            string query = $"delete from farmers where {whereClause}";
-
-            CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
-            int result = cmd.ExecuteNonQuery();
-            if(result == 0)
-            {
-                return false;
-            }
-            return true;
-        }
 
         public FarmerDataExcelModel GetFarmerWithGroupAndOrderNo(int? groupNo, int? orderNo)
         {

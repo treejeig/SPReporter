@@ -19,33 +19,39 @@ namespace SPReporter.DataAccess
         DataAccessHelpers _dataAccessHelper = new DataAccessHelpers();
         SQLiteConnection _sqliteConnection = new SQLiteConnection(@"data source =|DataDirectory|\SPReporterSQlite.db");
 
-        public bool BulkInsert(List<ReportDataExcelModel> reportData, int tryCount)
+        /// <summary>
+        /// Tesellüm tablosundaki tüm kayıtları tek bir transaction içinde yenileriyle değiştirir.
+        /// Herhangi bir satırda hata olursa hiçbir değişiklik kaydedilmez, eski veriler olduğu gibi kalır.
+        /// </summary>
+        public void ReplaceAll(List<ReportDataExcelModel> reportData)
         {
-            List<ReportDataExcelModel> errorList = new List<ReportDataExcelModel>();
-            if (tryCount < 3)
+            CheckConnectionState();
+            using (var transaction = _sqliteConnection.BeginTransaction())
             {
-                CheckConnectionState();
-                foreach (var data in reportData)
+                try
                 {
-                    SQLiteCommand sqliteComment = GenerateSQLiteCommand(data);
-                    int result = sqliteComment.ExecuteNonQuery();
-                    if (result == 1)
+                    using (var deleteCommand = new SQLiteCommand("delete from report_data", _sqliteConnection, transaction))
                     {
-                        continue;
+                        deleteCommand.ExecuteNonQuery();
                     }
-                    else
+
+                    foreach (var data in reportData)
                     {
-                        errorList.Add(data);
+                        using (SQLiteCommand insertCommand = GenerateSQLiteCommand(data))
+                        {
+                            insertCommand.Transaction = transaction;
+                            insertCommand.ExecuteNonQuery();
+                        }
                     }
+
+                    transaction.Commit();
                 }
-                if (errorList.Count > 0)
+                catch
                 {
-                    BulkInsert(errorList, ++tryCount);
+                    transaction.Rollback();
+                    throw;
                 }
             }
-
-            return errorList.Count == 0;
-
         }
 
         public List<PersonalizedReportModel> GetReportDataForPersonalizedReport(int? groupNo, int? orderNo)
@@ -367,6 +373,22 @@ namespace SPReporter.DataAccess
             return reportDataList;
         }
 
+        public List<string> GetWeighBridgesMissingInWeighBridgeOrders()
+        {
+            var weighBridges = new List<string>();
+            string query = "select distinct rd.weigh_bridge from report_data rd where rd.weigh_bridge not in (select weigh_bridge_name from weigh_bridge_orders where weigh_bridge_name is not null)";
+            CheckConnectionState();
+            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
+            using (var reader = cmd.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    weighBridges.Add(_dataAccessHelper.CheckAndGetNullString(reader, 0) ?? "(boş)");
+                }
+            }
+            return weighBridges;
+        }
+
         public List<CommitmentTonnageTotalModel> GetCommitmentTonnageTotal(CommitmentTonnageTotalTypes commitmentTonnageTotalType)
         {
             List<CommitmentTonnageTotalModel> reportDataList = new List<CommitmentTonnageTotalModel>();
@@ -571,33 +593,6 @@ namespace SPReporter.DataAccess
             return count;
         }
 
-        public bool UpdateIsLatestFlag()
-        {
-            string query = "update report_data set is_latest = 0";
-
-            CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
-            int result = cmd.ExecuteNonQuery();
-            if (result == 0)
-            {
-                return false;
-            }
-            return true;
-        }
-
-        public bool DeleteWithCondition(string whereClause)
-        {
-            string query = $"delete from report_data where {whereClause}";
-
-            CheckConnectionState();
-            SQLiteCommand cmd = new SQLiteCommand(query, _sqliteConnection);
-            int result = cmd.ExecuteNonQuery();
-            if (result == 0)
-            {
-                return false;
-            }
-            return true;
-        }
 
         private SQLiteCommand GenerateSQLiteCommand(ReportDataExcelModel reportData)
         {

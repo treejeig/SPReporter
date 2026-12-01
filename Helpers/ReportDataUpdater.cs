@@ -1,10 +1,5 @@
 ﻿using SPReporter.DataAccess;
 using SPReporter.DataModel;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace SPReporter.Helpers
 {
@@ -16,25 +11,14 @@ namespace SPReporter.Helpers
 
         public void UpdateReportData()
         {
-            if (!HasReportDataRecord() || UpdateIsLatestFlag())
+            if (_reportData.Count == 0)
             {
-                if (_reportDataController.BulkInsert(_reportData, 0))
-                {
-                    _reportDataController.DeleteWithCondition("is_latest = 0");
-                    _homeFormController.UpdateFileLastUpdateDate("excel_file");
-                }
+                // Boş bir dosya mevcut tüm tesellüm kayıtlarını silmesin.
+                throw new ReportGenerationException("Seçilen tesellüm dosyasında okunacak satır bulunamadı. Mevcut veriler değiştirilmedi.");
             }
-        }
 
-
-        private bool UpdateIsLatestFlag()
-        {
-            return _reportDataController.UpdateIsLatestFlag();
-        }
-
-        private bool HasReportDataRecord()
-        {
-            return _reportDataController.GetReportDataCount() > 0;
+            _reportDataController.ReplaceAll(_reportData);
+            _homeFormController.UpdateFileLastUpdateDate("excel_file");
         }
     }
 }

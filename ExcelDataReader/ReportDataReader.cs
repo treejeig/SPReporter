@@ -21,26 +21,25 @@ namespace SPReporter.ExcelDataReader
         {
             _digestionPriceModel = _digestionController.GetDigestionPrice();
 
-            FileStream stream = File.Open(_filePath, FileMode.Open, FileAccess.Read);
-            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            IExcelDataReader excelReader;
-            var ReportDataListExcel = new List<ReportDataExcelModel>();
-            if (Path.GetExtension(_filePath).Equals(".XLS", StringComparison.CurrentCultureIgnoreCase))
+            if (_digestionPriceModel.DigestionPricePerRate == null || double.IsInfinity(_digestionPriceModel.DigestionPricePerRate.Value) || double.IsNaN(_digestionPriceModel.DigestionPricePerRate.Value))
             {
-                excelReader = ExcelReaderFactory.CreateBinaryReader(stream);
-            }
-            else
-            {
-                excelReader = ExcelReaderFactory.CreateOpenXmlReader(stream);
+                throw new ReportGenerationException("Digestion oranı veya fiyatı geçerli değil, bu yüzden fiyatlar hesaplanamaz. Lütfen önce Digestion oranını ve fiyatını güncelleyiniz. Mevcut veriler değiştirilmedi.");
             }
 
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            var ReportDataListExcel = new List<ReportDataExcelModel>();
+            using FileStream stream = File.Open(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using IExcelDataReader excelReader = Path.GetExtension(_filePath).Equals(".XLS", StringComparison.CurrentCultureIgnoreCase)
+                ? ExcelReaderFactory.CreateBinaryReader(stream)
+                : ExcelReaderFactory.CreateOpenXmlReader(stream);
+
+            int counter = 0;
             try
             {
-                int counter = 0;
                 while (excelReader.Read())
                 {
                     counter++;
-                    //first row is headers, start reading from second row
+                    // İlk 5 satır başlık bilgisi, veriler 6. satırdan başlıyor.
                     if (counter > 5)
                     {
                         var newRow = new ReportDataExcelModel
@@ -69,17 +68,22 @@ namespace SPReporter.ExcelDataReader
                             MultipleTare = _dataAccessHelper.GetNullableDoubleValueFromExcel(excelReader, 21),
                             Barcode = _dataAccessHelper.GetNullableStringValueFromExcel(excelReader, 22),
                         };
+                        // Excel'in sonundaki biçimlendirilmiş ama boş satırları atla.
+                        if (string.IsNullOrWhiteSpace(newRow.ReceiptNo) && newRow.GroupNo == null && newRow.OrderNo == null)
+                        {
+                            continue;
+                        }
                         newRow.Price = _digestionPriceModel.DigestionPricePerRate * newRow.DigestionPercentage;
                         newRow.PriceTotal = newRow.Price * newRow.WithoutWastage;
                         ReportDataListExcel.Add(newRow);
                     }
                 }
-                excelReader.Close();
-            } 
-            catch(Exception ex)
+            }
+            catch (Exception ex)
             {
-                excelReader.Close();
-                throw new Exception($"There was an error while reading {_filePath} excel file.\n{ex.Message}");
+                throw new ReportGenerationException(
+                    $"Tesellüm dosyası okunamadı ({Path.GetFileName(_filePath)}). Hata {counter}. satırda oluştu. Mevcut veriler değiştirilmedi.",
+                    new[] { ex.Message });
             }
             return ReportDataListExcel;
         }

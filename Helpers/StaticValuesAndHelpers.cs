@@ -81,10 +81,16 @@ namespace SPReporter.Helpers
 
         public static bool StringsAreSame(string? textToCompareOne, string? textToCompareTwo)
         {
-            var textToCompareOneCorrected = textToCompareOne.Replace(" ", "").ToLower();
-            var textToCompareTwoCorrected = textToCompareTwo.Replace(" ", "").ToLower();
+            return string.Equals(NormalizeForCompare(textToCompareOne), NormalizeForCompare(textToCompareTwo));
+        }
 
-            return textToCompareOneCorrected.Equals(textToCompareTwoCorrected);
+        private static readonly System.Globalization.CultureInfo _turkishCulture = new System.Globalization.CultureInfo("tr-TR");
+
+        // Boşlukları atar, Türkçe kurallarla küçültür ve ı/i farkını yok sayar.
+        // Böylece "KARAPINAR", "Karapınar" ve "Karapinar" aynı kabul edilir; sonuç bilgisayarın dil ayarına bağlı değildir.
+        private static string? NormalizeForCompare(string? text)
+        {
+            return text?.Replace(" ", "").Trim().ToLower(_turkishCulture).Replace('ı', 'i');
         }
     }
 }

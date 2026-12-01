@@ -1,10 +1,5 @@
 ﻿using SPReporter.DataAccess;
 using SPReporter.DataModel;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace SPReporter.Helpers
 {
@@ -16,25 +11,14 @@ namespace SPReporter.Helpers
 
         public void UpdateFarmerList()
         {
-            if(!HasFarmerRecord() || UpdateIsLatestFlag())
+            if (_farmerData.Count == 0)
             {
-                if (_farmerDataController.BulkInsert(_farmerData, 0))
-                {
-                    _farmerDataController.DeleteWithCondition("is_latest = 0");
-                    _homeFormController.UpdateFileLastUpdateDate("farmer_file");
-                }
+                // Boş bir dosya mevcut tüm üretici kayıtlarını silmesin.
+                throw new ReportGenerationException("Seçilen üretici dosyasında okunacak satır bulunamadı. Mevcut üretici listesi değiştirilmedi.");
             }
-        }
 
-        private bool UpdateIsLatestFlag()
-        {
-            return _farmerDataController.UpdateIsLatestFlag();
+            _farmerDataController.ReplaceAll(_farmerData);
+            _homeFormController.UpdateFileLastUpdateDate("farmer_file");
         }
-
-        private bool HasFarmerRecord()
-        {
-            return _farmerDataController.GetFarmerCount() > 0;
-        }
-
     }
 }
